@@ -4,7 +4,14 @@ import {
   type DocumentReference,
   type QuerySnapshot,
   type DocumentSnapshot,
+  type FirestoreError,
 } from "firebase/firestore";
+const terminal: Record<string, string> = {
+  "permission-denied": "Access denied · sign in again or check admin access.",
+  unauthenticated: "Signed out · sign in again.",
+  "failed-precondition": "Unable to load this view (database not ready).",
+  "invalid-argument": "Unable to load this view.",
+};
 type State = (message: string) => void;
 export function listen(
   ref: Query,
@@ -54,9 +61,14 @@ export function listen(
       state("");
       receive(s);
     }
-    function retry() {
+    function retry(error: FirestoreError) {
       if (closed) return;
       clearTimeout(timer);
+      if (terminal[error.code]) {
+        console.error(error);
+        state(terminal[error.code]);
+        return;
+      }
       state("Connection interrupted · retrying…");
       timer = setTimeout(connect, delay);
       delay = Math.min(30000, delay * 2);
@@ -74,9 +86,6 @@ export function listen(
     closed = true;
     clearTimeout(timer);
     stop();
-    timer = setTimeout(() => {
-      if (!closed && navigator.onLine) state("Reconnecting…");
-    }, 8000);
     window.removeEventListener("offline", offline);
     window.removeEventListener("online", connect);
   };

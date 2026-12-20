@@ -68,7 +68,12 @@ export default function Admin({
   const [privateGames, index] = useState<Public["games"]>({});
   const [indexState, indexStatus] = useState("Loading…"),
     [auditState, auditStatus] = useState("Loading…");
-  const games = { ...privateGames, ...data.games };
+  // A game moves between the public doc and private/index in one transaction,
+  // but the two listeners can deliver it separately: keep the newer copy.
+  const games: Public["games"] = { ...privateGames };
+  for (const [k, g] of Object.entries(data.games))
+    if (!games[k] || (g.version ?? 0) >= (games[k].version ?? 0)) games[k] = g;
+  const indexReady = indexState === "";
   useEffect(
     () =>
       listen(
@@ -194,6 +199,8 @@ export default function Admin({
     }
   }
   function check() {
+    if (!indexReady)
+      throw Error("Review games are still loading. Try again in a moment.");
     const parsed = contract.parse(m);
     if (
       !draft.key &&
@@ -219,6 +226,8 @@ export default function Admin({
     show(json({ game: draft.order, ...game, issues }));
   }
   async function commit(voided = false) {
+    if (!indexReady)
+      throw Error("Review games are still loading. Try again in a moment.");
     const action = await persist(sid, {
       ...draft,
       match: contract.parse(m),

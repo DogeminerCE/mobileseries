@@ -326,7 +326,9 @@ function App() {
         <p role="status" className="notice">
           {error === "Loading…"
             ? "Loading standings…"
-            : error + " Showing last available data."}
+            : Object.values(sessions).some((s) => s.revision > 0)
+              ? error + " Showing last available data."
+              : error}
         </p>
       )}
       {tab === "Admin" && user.admin && (

@@ -62,6 +62,14 @@ test("local rules", { skip: !process.env.ROY_RULES }, async () => {
       await assert.rejects(
         setDoc(doc(db, session + "/drops/b"), { x: 1, y: 2 }),
       );
+      for (const path of ["/private/index", "/private/test", "/audit/test"]) {
+        await assert.rejects(getDoc(doc(db, session + path)));
+        await assert.rejects(setDoc(doc(db, session + path), { games: {} }));
+      }
+    }
+    for (const path of ["/private/index", "/private/test", "/audit/test"]) {
+      await setDoc(doc(admin, session + path), { games: {} });
+      await getDoc(doc(admin, session + path));
     }
     await setDoc(doc(member, drop), { x: 1, y: 2 });
     await assert.rejects(getDoc(doc(fake, drop)));

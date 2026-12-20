@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   numericDraft,
   settings,
@@ -16,10 +16,18 @@ export function Settings({
   const [c, set] = useState(initial),
     [paste, write] = useState("");
   const [base, rebase] = useState(initial);
-  const changed =
-    JSON.stringify(settings.parse(base)) !==
-    JSON.stringify(settings.parse(initial));
-  const dirty = JSON.stringify(c) !== JSON.stringify(base) || !!paste;
+  const latest = useRef({ c, paste });
+  latest.current = { c, paste };
+  // safeParse: a legacy or hand-edited doc must not crash the admin view.
+  const canonical = (v: Config) => {
+    const r = settings.safeParse(v);
+    return JSON.stringify(r.success ? r.data : v);
+  };
+  // NaN (a cleared number field) must count as an edit, not as null.
+  const raw = (v: Config) =>
+    JSON.stringify(v, (_, x) => (Number.isNaN(x) ? "NaN" : x));
+  const changed = canonical(base) !== canonical(initial);
+  const dirty = raw(c) !== raw(base) || !!paste;
   function reload() {
     set(initial);
     rebase(initial);
@@ -35,12 +43,19 @@ export function Settings({
     try {
       if (changed && !create)
         throw Error("Settings changed elsewhere. Reload before saving.");
-      const parsed = settings.parse(c);
+      const parsed = settings.parse(c),
+        sent = { c, paste };
       commit(parsed, create)
         .then(() => {
-          if (!create) {
+          // A new slug remounts this form; the same slug (first setup) must
+          // still rebase so the saved doc doesn't look like a remote change.
+          rebase(parsed);
+          // Keep edits made while the save or confirm dialog was open.
+          if (
+            latest.current.c === sent.c &&
+            latest.current.paste === sent.paste
+          ) {
             set(parsed);
-            rebase(parsed);
             write("");
           }
         })
