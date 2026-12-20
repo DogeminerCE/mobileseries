@@ -29,6 +29,22 @@ const dir = process.env.ROY_SCREENSHOTS || ".royale-runtime";
         );
         if (await p.evaluate(() => document.body.scrollWidth > innerWidth))
           throw Error("Horizontal overflow");
+        if (name === "standings")
+          await p.evaluate(() => {
+            const row = document.querySelector(".scroll .row"),
+              pin = document.querySelector(".pin");
+            for (const i of [0, 2, 3, 4, 5])
+              if (
+                Math.abs(
+                  row.children[i].getBoundingClientRect().x -
+                    pin.children[i].getBoundingClientRect().x,
+                ) > 0.5
+              )
+                throw Error("Misaligned pin");
+            console.log(
+              document.querySelector("footer").getBoundingClientRect().bottom,
+            );
+          });
         await p.screenshot({
           path: dir + "/" + name + width + ".png",
           fullPage: true,
@@ -95,11 +111,11 @@ const dir = process.env.ROY_SCREENSHOTS || ".royale-runtime";
     await p.locator(".row").first().click();
     await p.getByText("Duo stats", { exact: true }).waitFor();
     await p.keyboard.press("Escape");
-    await p.locator("dialog").waitFor({state:"detached"});
+    await p.locator("dialog").waitFor({ state: "detached" });
     await p.getByText("Match History", { exact: true }).click();
     await shots("expanded");
     await p.keyboard.press("Escape");
-    await p.locator("dialog").waitFor({state:"detached"});
+    await p.locator("dialog").waitFor({ state: "detached" });
     const viewer = await browser.newPage();
     await viewer.goto("http://127.0.0.1:5191");
     await viewer.getByText(/1 \/ 5 games/).waitFor();
@@ -115,6 +131,11 @@ const dir = process.env.ROY_SCREENSHOTS || ".royale-runtime";
       await p.getByText("Admin", { exact: true }).click();
       const settings = p.getByText("Session settings & roster");
       await settings.click();
+      await p.evaluate(() => scrollTo(0, 0));
+      await p.screenshot({
+        path: dir + "/settings" + width + ".png",
+        fullPage: true,
+      });
       const template = p.getByRole("button", {
         name: "Duos Reload Cash Cup (Build)",
       });
@@ -164,6 +185,23 @@ const dir = process.env.ROY_SCREENSHOTS || ".royale-runtime";
             .locator("input")
             .nth(j)
             .fill(String(j === 0 ? i + 1 : i % 5));
+      }
+      for (const [name, fraction] of [
+        ["top", 0],
+        ["middle", 0.5],
+        ["bottom", 1],
+      ]) {
+        const y = await p.evaluate((f) => {
+          scrollTo(
+            0,
+            f * (document.documentElement.scrollHeight - innerHeight),
+          );
+          return scrollY;
+        }, fraction);
+        if (fraction && !y) throw Error("Expected scroll");
+        await p.waitForTimeout(100);
+        console.log(width, name, y);
+        await p.screenshot({ path: dir + "/admin-" + name + width + ".png" });
       }
       await p.screenshot({
         path: dir + "/admin" + width + ".png",

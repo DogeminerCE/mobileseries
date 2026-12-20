@@ -1,8 +1,20 @@
 * {
   box-sizing: border-box;
 }
+html,
+body {
+  background-color: #03192b;
+}
 body {
   margin: 0;
+  isolation: isolate;
+}
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
   background:
     radial-gradient(ellipse at 97% 0, #168d91 0, transparent 26%),
     radial-gradient(
@@ -11,7 +23,9 @@ body {
       #073937 43%,
       transparent 76%
     ),
-    linear-gradient(155deg, #00191e, #021536 70%, #100b22) fixed;
+    linear-gradient(155deg, #00191e, #021536 70%, #100b22);
+}
+body {
   color: white;
   font: 600 16px/1.4 system-ui;
   min-height: 100vh;
@@ -607,5 +621,150 @@ nav small {
   }
   .pts {
     margin-top: 4px;
+  }
+}
+.match-card {
+  text-align: left;
+  vertical-align: top;
+}
+.match-card small,
+.match-card strong {
+  display: block;
+  font-size: 13px;
+  color: #c3dceb;
+}
+.match-card small {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.match-card strong {
+  color: #ffda80;
+}
+.entry {
+  align-items: end;
+}
+.entry .score {
+  display: block;
+  width: 120px;
+  margin: 0;
+}
+.score span {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  color: #c3dceb;
+}
+.entry .score input {
+  width: 100%;
+}
+section .verify {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 48px;
+  cursor: pointer;
+  font-size: 15px;
+}
+section label input[type="checkbox"] {
+  width: 19px;
+  height: 19px;
+  min-height: 0;
+  margin: 0;
+  flex: none;
+}
+.pinned,
+.labels {
+  overflow: hidden;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  margin-right: 8px;
+}
+@media (min-width: 1200px) {
+  .pinned,
+  .labels {
+    margin-right: 17px;
+  }
+}
+@media (max-width: 760px) {
+  .entry {
+    padding: 8px 0;
+    gap: 3px;
+  }
+  .entry .score {
+    width: calc((100% - 176px) / 2);
+  }
+  .entry .score:first-of-type {
+    width: 54px;
+  }
+  .entry button {
+    margin: 0;
+  }
+  .entry .score span {
+    font-size: 12px;
+  }
+  section .verify {
+    font-size: 14px;
+  }
+  .pinned,
+  .labels {
+    margin-right: 0;
+  }
+  .pinned {
+    margin-top: 4px;
+    padding-top: 2px;
+  }
+  .row {
+    min-height: 51px;
+    line-height: 1.25;
+    margin: 2px 0;
+  }
+  .row > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .row span {
+    grid-column: 1;
+  }
+  .row em {
+    grid-column: 2;
+    grid-row: 1/3;
+    font-size: 11px;
+  }
+  .table {
+    height: max(365px, calc(100dvh - 351px));
+  }
+  .labels {
+    height: 31px;
+  }
+  .search input {
+    min-height: 44px;
+  }
+  .actions {
+    margin: 8px 0;
+  }
+  footer {
+    padding-bottom: 12px;
+  }
+}
+.roster {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: center;
+  border-bottom: 1px solid #47737b;
+}
+@media (max-width: 540px) {
+  .roster {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .roster button {
+    grid-column: 2;
+    justify-self: end;
+  }
+  .entry .score span {
+    font-size: 11px;
   }
 }

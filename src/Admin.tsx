@@ -166,6 +166,16 @@ export default function Admin({
     remember(null);
     alert(action + " saved");
   }
+  const labels = {
+    published: "Published",
+    review: "Needs review",
+    void: "Voided",
+  };
+  const matches = Object.entries(games).sort(
+    ([, a], [, b]) =>
+      (a.order ?? Infinity) - (b.order ?? Infinity) ||
+      labels[a.status].localeCompare(labels[b.status]),
+  );
   return (
     <section>
       <h2>Event desk</h2>
@@ -186,44 +196,60 @@ export default function Admin({
       {revision > 0 && (
         <>
           <h3>Review & results</h3>
-          {Object.entries(games).map(([k, g]) => (
-            <button
-              key={k}
-              onClick={() =>
-                run(async () => {
-                  const d = (
-                    await getDoc(doc(db, "sessions", sid, "private", k))
-                  ).data();
-                  load(
-                    d.raw,
-                    k,
-                    [d.hashes.length + " recordings", ...d.conflicts].join(
-                      " • ",
-                    ),
-                  );
-                })
-              }
-            >
-              {g.status} · {g.order ?? "—"} ·{" "}
-              {g.matchId?.slice(0, 12) || k.slice(0, 8)}
-            </button>
-          ))}
+          {matches.map(([k, g]) => {
+            const conflict =
+              g.order &&
+              g.status !== "void" &&
+              matches.some(
+                ([id, other]) =>
+                  id !== k &&
+                  other.status !== "void" &&
+                  other.order === g.order,
+              );
+            return (
+              <button
+                key={k}
+                className="match-card"
+                onClick={() =>
+                  run(async () => {
+                    const d = (
+                      await getDoc(doc(db, "sessions", sid, "private", k))
+                    ).data();
+                    load(
+                      d.raw,
+                      k,
+                      [d.hashes.length + " recordings", ...d.conflicts].join(
+                        " • ",
+                      ),
+                    );
+                  })
+                }
+              >
+                Game {g.order ?? "—"} · {labels[g.status]}
+                {conflict && <strong>Game number conflict</strong>}
+                <small title={g.matchId || k}>{g.matchId || k}</small>
+              </button>
+            );
+          })}
           <p>
             <button onClick={() => load(manual(c))}>
               Enter from screenshot
             </button>{" "}
-            Upload v1{" "}
-            <input
-              type="file"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f)
-                  run(async () => {
-                    if (f.size > 262144) throw Error("Maximum 256 KiB");
-                    load(contract.parse(JSON.parse(await f.text())));
-                  });
-              }}
-            />
+            <label>
+              Upload replay results (.json)
+              <input
+                type="file"
+                accept=".json,application/json"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f)
+                    run(async () => {
+                      if (f.size > 262144) throw Error("Maximum 256 KiB");
+                      load(contract.parse(JSON.parse(await f.text())));
+                    });
+                }}
+              />
+            </label>
           </p>
           {m && (
             <>
@@ -301,25 +327,40 @@ export default function Admin({
                     </div>
                     {[t.placement, ...t.players.map((p) => p.eliminations)].map(
                       (n, j) => (
-                        <input
-                          key={j}
-                          type="number"
-                          required
-                          min={j ? 0 : 1}
-                          max={j ? 10000 : 100}
-                          placeholder={j ? "K" + j : "#"}
-                          aria-label={j ? "Elims " + j : "Place"}
-                          value={n ?? ""}
-                          onChange={(e) =>
-                            modify((d) => {
-                              const v =
-                                e.target.value === "" ? null : +e.target.value;
-                              const row = d.match.teams[i];
-                              if (j) row.players[j - 1].eliminations = v;
-                              else row.placement = v;
-                            })
-                          }
-                        />
+                        <label className="score" key={j}>
+                          <span>
+                            {j
+                              ? "Elims · " +
+                                (t.players[j - 1].displayName || "P" + j)
+                              : "Place"}
+                          </span>
+                          <input
+                            type="number"
+                            required
+                            min={j ? 0 : 1}
+                            max={j ? 10000 : 100}
+                            placeholder={j ? "K" + j : "#"}
+                            aria-label={
+                              j
+                                ? "Eliminations for " +
+                                  (t.players[j - 1].displayName ||
+                                    "player " + j)
+                                : "Place for team " + t.teamIndex
+                            }
+                            value={n ?? ""}
+                            onChange={(e) =>
+                              modify((d) => {
+                                const v =
+                                  e.target.value === ""
+                                    ? null
+                                    : +e.target.value;
+                                const row = d.match.teams[i];
+                                if (j) row.players[j - 1].eliminations = v;
+                                else row.placement = v;
+                              })
+                            }
+                          />
+                        </label>
                       ),
                     )}
                     {t.players.length === 2 && (
@@ -390,7 +431,7 @@ export default function Admin({
               >
                 Add missing team
               </button>
-              <label>
+              <label className="verify">
                 <input
                   type="checkbox"
                   checked={m.complete}
