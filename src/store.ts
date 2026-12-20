@@ -6,6 +6,7 @@ import {
   type Firestore,
 } from "firebase/firestore";
 import {
+  eligibility,
   mergeRecording,
   result,
   settings,
@@ -14,6 +15,8 @@ import {
   type Config,
   type Match,
 } from "./royale.js";
+export class MissingSession extends Error {}
+export class EligibilityWarning extends Error {}
 export type Public = { config: Config; games: Games; revision: number };
 export async function save(
   db: Firestore,
@@ -28,6 +31,7 @@ export async function save(
     order?: number;
     expectedVersion?: number;
     expectedConfig?: Config;
+    confirmed?: string;
   },
 ) {
   const ref = doc(db, "sessions", sid);
@@ -36,6 +40,8 @@ export async function save(
     const old = (await tx.get(ref)).data() as Public | undefined;
     if (input.revision !== undefined && input.revision !== (old?.revision ?? 0))
       throw Error("Session changed. Reload editor.");
+    if (!old && !input.config)
+      throw new MissingSession("Session has not been set up");
     const config = settings.parse(input.config ?? old?.config);
     if (
       input.expectedConfig &&
@@ -43,7 +49,24 @@ export async function save(
         JSON.stringify(config)
     )
       throw Error("Settings changed. Reopen the draft and verify the roster.");
-    const games: Games = { ...old?.games };
+    const index = doc(ref, "private", "index");
+    const games: Games = {
+      ...old?.games,
+      ...(await tx.get(index)).data()?.games,
+    };
+    const priorSessions: Public[] = [];
+    for (const id of sid === "final"
+      ? ["q1", "q2"]
+      : sid === "q2"
+        ? ["q1"]
+        : []) {
+      const prior = (await tx.get(doc(db, "sessions", id))).data() as Public;
+      if (prior) priorSessions.push(prior);
+    }
+    const warning = eligibility(sid, config, priorSessions);
+    const needsConfirmation = warning && warning !== input.confirmed;
+    if (input.config && needsConfirmation)
+      throw new EligibilityWarning(warning);
     let key = input.key || audit.id;
     if (
       input.key &&
@@ -76,6 +99,9 @@ export async function save(
       if (prior && !input.key) {
         const merge = mergeRecording(prior.raw, raw);
         raw = merge.merged;
+        // Preserve additional warnings in review notes when the combined list exceeds v1.
+        for (const warning of raw.warnings.splice(500))
+          merge.conflicts.push(warning.code + " · " + warning.message);
         conflicts = [...conflicts, ...merge.conflicts];
       }
       if (prior && input.key) {
@@ -83,6 +109,12 @@ export async function save(
         raw.fileSha256 = prior.raw.fileSha256;
       }
       const game = result(config, games, raw, key, input.voided);
+      if (game.status === "published" && needsConfirmation) {
+        if (actor !== "ingest") throw new EligibilityWarning(warning);
+        game.status = "review";
+        game.scores = [];
+        conflicts.push(warning);
+      }
       game.version = (old?.revision ?? 0) + 1;
       const occupied = Object.entries(games)
         .filter(([k, v]) => k !== key && v.status === "published")
@@ -126,9 +158,17 @@ export async function save(
         d.players.filter((p) => p.id).map((p) => [p.id, d.key]),
       ),
     );
+    const entries = Object.entries(games);
+    tx.set(index, {
+      games: Object.fromEntries(
+        entries.filter(([, v]) => v.status !== "published"),
+      ),
+    });
     tx.set(ref, {
       config,
-      games,
+      games: Object.fromEntries(
+        entries.filter(([, v]) => v.status === "published"),
+      ),
       members,
       map: config.map,
       visible: config.visible,

@@ -226,3 +226,76 @@ test("OAuth rejects malformed bodies and unlisted callbacks before exchange", as
     assert.equal(res.code, 400);
   }
 });
+import { eligibility, matchedDuo, numericDraft, settings } from "../src/royale";
+import { isAdminId } from "../api/epic-auth";
+test("eligibility checks prior qualifiers by ID then normalized name", () => {
+  const prior = [{ config: c, games: { a } }],
+    next = structuredClone(c);
+  next.duos[0].players[0].name = "Renamed";
+  next.duos[0].players[1] = { id: null, name: " Ａ2 " };
+  assert.match(eligibility("q2", next, prior), /Renamed,  Ａ2/);
+  assert.match(eligibility("final", next, prior), /b1, b2/);
+  assert.equal(eligibility("q1", next, prior), "");
+});
+test("review and scoring agree on normalized, ambiguous and duplicate players", () => {
+  const copy = structuredClone(m),
+    pair = copy.teams[0].players;
+  pair[0].displayName = " Ａ1 ";
+  pair[0].epicAccountId = null;
+  assert.ok(matchedDuo(c, pair));
+  assert.equal(result(c, {}, copy, "x").status, "published");
+  const ambiguous = structuredClone(c);
+  ambiguous.duos[1].players[0].name = "a1";
+  assert.ok(!matchedDuo(ambiguous, pair));
+  assert.equal(result(ambiguous, {}, copy, "x").status, "review");
+  assert.ok(!matchedDuo(c, [pair[1], pair[1]]));
+  assert.throws(() => assignPair([...pair, pair[0]], pair), /extra players/);
+});
+test("supplementary metadata and warnings are retained", () => {
+  const { merged } = mergeRecording(
+    { ...m, warnings: [{ code: "1", message: "first" }] },
+    {
+      ...m,
+      playlist: "duos",
+      durationMs: 1,
+      gameVersion: "v",
+      startedAt: "2026-12-01T00:00:00Z",
+      warnings: [{ code: "2", message: "next" }],
+    },
+  );
+  assert.deepEqual(
+    merged.warnings.map((w) => w.code),
+    ["1", "2"],
+  );
+  assert.deepEqual(
+    [merged.playlist, merged.durationMs, merged.gameVersion, merged.startedAt],
+    ["duos", 1, "v", "2026-12-01T00:00:00Z"],
+  );
+});
+test("blank scoring fields do not become zero", () => {
+  for (const field of ["perElim", "games", "cap", "consistency", "winners"])
+    assert.throws(() => settings.parse({ ...c, [field]: numericDraft("") }));
+  assert.throws(() => settings.parse({ ...c, placement: [numericDraft("")] }));
+  assert.equal(numericDraft("0"), 0);
+});
+test("admin IDs match whole trimmed case insensitive values", () => {
+  assert.ok(isAdminId("AbC", "def, ABC "));
+  assert.ok(!isAdminId("ab", "abc"));
+  assert.ok(!isAdminId("", ""));
+});
+import { ingestFailure } from "../api/ingest";
+import { MissingSession } from "../src/store";
+test("missing session returns non-retryable JSON", () => {
+  const res: any = {
+    status(code) {
+      this.code = code;
+      return this;
+    },
+    json(value) {
+      this.body = value;
+    },
+  };
+  ingestFailure(res, new MissingSession("Session has not been set up"));
+  assert.equal(res.code, 404);
+  assert.deepEqual(res.body, { error: "Session has not been set up" });
+});

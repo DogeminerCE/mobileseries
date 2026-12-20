@@ -5,7 +5,7 @@ import { initializeApp, deleteApp } from "firebase/app";
 import { getAuth, signInWithCustomToken } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
 import { firebaseConfig } from "../src/firebase.js";
-import { save } from "../src/store.js";
+import { MissingSession, save } from "../src/store.js";
 import { contract } from "../src/royale.js";
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== "POST") return res.status(405).end();
@@ -63,12 +63,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     });
     return res.status(200).json({ action });
   } catch (e) {
-    if (e instanceof Error && e.message.startsWith("Duplicate"))
-      return res.status(409).json({ error: e.message });
-    return res
-      .status(500)
-      .json({ error: "Check session and service configuration" });
+    return ingestFailure(res, e);
   } finally {
     await deleteApp(app);
   }
+}
+
+export function ingestFailure(res: VercelResponse, e: unknown) {
+  if (e instanceof MissingSession)
+    return res.status(404).json({ error: e.message });
+  if (e instanceof Error && e.message.startsWith("Duplicate"))
+    return res.status(409).json({ error: e.message });
+  return res
+    .status(500)
+    .json({ error: "Check session and service configuration" });
 }

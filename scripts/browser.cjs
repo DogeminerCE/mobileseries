@@ -12,6 +12,12 @@ const dir = process.env.ROY_SCREENSHOTS || ".royale-runtime";
       if (/Discord|Instagram/.test(navigator.userAgent))
         throw Error("Wrong browser");
     });
+    let release;
+    const gate = new Promise((resolve) => (release = resolve));
+    await p.route("http://127.0.0.1:8187/**", async (route) => {
+      await gate;
+      await route.continue();
+    });
     await p.goto("http://127.0.0.1:5191");
     await p.getByText("Demo admin", { exact: false }).waitFor();
     p.on("pageerror", (err) => {
@@ -51,6 +57,11 @@ const dir = process.env.ROY_SCREENSHOTS || ".royale-runtime";
         });
       }
     }
+    await p.getByText("Loading standings…").waitFor();
+    await shots("loading");
+    release();
+    await p.getByText(/No games published/).waitFor();
+    await p.unroute("http://127.0.0.1:8187/**");
     await p.getByText("Qualifier 2").click();
     await shots("empty");
     await p.getByText("Qualifier 1").click();
@@ -77,6 +88,16 @@ const dir = process.env.ROY_SCREENSHOTS || ".royale-runtime";
           ties: defaults[0].ties,
         },
       });
+      window.otherSave = () =>
+        save(db, "q1", "demo", {
+          config: {
+            ...defaults[0],
+            duos,
+            visible: true,
+            map: "/venture-blitz-map.webp",
+            prizes: "Pending",
+          },
+        });
       window.submit = () =>
         save(db, "q1", "demo", {
           match: {
@@ -107,6 +128,34 @@ const dir = process.env.ROY_SCREENSHOTS || ".royale-runtime";
     await p.getByText("Nova 1", { exact: true }).waitFor();
     console.log("live update", await p.locator(".row").count());
     await shots("standings");
+    await p.context().setOffline(true);
+    await p.getByText(/Offline · reconnecting/).waitFor();
+    await p.locator(".pin").waitFor();
+    await shots("offline");
+    await p.context().setOffline(false);
+    await p.locator(".notice").waitFor({ state: "detached" });
+    await p.getByText("Admin", { exact: true }).click();
+    await p.getByText("Session settings & roster").click();
+    const title = p.getByLabel("Session", { exact: true });
+    await title.fill("Local edits");
+    await p.evaluate(async () => {
+      const { db, demo } = await import("/src/client.ts");
+      if (!demo || db.app.options.projectId !== "demo-royale")
+        throw Error("not demo");
+      const { save } = await import("/src/store.ts");
+
+      await window.otherSave();
+    });
+    await p.getByText(/Settings changed elsewhere/).waitFor();
+    if ((await title.inputValue()) !== "Local edits") throw Error("Lost edits");
+    for (const width of [390, 1440]) {
+      await p.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
+      await p.evaluate(() => scrollTo(0, 0));
+      await p.screenshot({ path: dir + "/conflict" + width + ".png" });
+    }
+    await p.getByText("Reload saved settings").click();
+    await p.getByText("Qualifier 1", { exact: false }).first().click();
+
     await p.setViewportSize({ width: 390, height: 844 });
     await p.locator(".row").first().click();
     await p.getByText("Duo stats", { exact: true }).waitFor();

@@ -1,5 +1,11 @@
-import { useState } from "react";
-import { settings, templates, rosterPaste, type Config } from "./royale";
+import { useState, useEffect } from "react";
+import {
+  numericDraft,
+  settings,
+  templates,
+  rosterPaste,
+  type Config,
+} from "./royale";
 export function Settings({
   initial,
   commit,
@@ -9,12 +15,36 @@ export function Settings({
 }) {
   const [c, set] = useState(initial),
     [paste, write] = useState("");
+  const [base, rebase] = useState(initial);
+  const changed =
+    JSON.stringify(settings.parse(base)) !==
+    JSON.stringify(settings.parse(initial));
+  const dirty = JSON.stringify(c) !== JSON.stringify(base) || !!paste;
+  function reload() {
+    set(initial);
+    rebase(initial);
+    write("");
+  }
+  useEffect(() => {
+    if (changed && !dirty) reload();
+  }, [changed, dirty, initial]);
   function patch(values: Partial<Config>) {
     set({ ...c, ...values });
   }
   function submit(create = false) {
     try {
-      commit(settings.parse(c), create).catch((e) => alert(String(e)));
+      if (changed && !create)
+        throw Error("Settings changed elsewhere. Reload before saving.");
+      const parsed = settings.parse(c);
+      commit(parsed, create)
+        .then(() => {
+          if (!create) {
+            set(parsed);
+            rebase(parsed);
+            write("");
+          }
+        })
+        .catch((e) => alert(String(e)));
     } catch (e) {
       alert(String(e));
     }
@@ -34,6 +64,12 @@ export function Settings({
   return (
     <details open={!initial.duos.length}>
       <summary>Session settings & roster</summary>
+      {changed && dirty && (
+        <div role="alert" className="notice">
+          Settings changed elsewhere. Your edits are still here.{" "}
+          <button onClick={reload}>Reload saved settings</button>
+        </div>
+      )}
       <p>
         Editable default · Duos Reload Cash Cup (Build). Templates replace
         scoring only.
@@ -62,11 +98,13 @@ export function Settings({
                 ? "number"
                 : "text"
             }
-            value={c[k] ?? ""}
+            value={Number.isNaN(c[k]) ? "" : (c[k] ?? "")}
             onChange={(e) =>
               patch({
                 [k]:
-                  e.target.type === "number" ? +e.target.value : e.target.value,
+                  e.target.type === "number"
+                    ? numericDraft(e.target.value)
+                    : e.target.value,
               })
             }
           />
@@ -111,8 +149,8 @@ export function Settings({
           {c.cap} per match
           <input
             type="number"
-            value={c.cap}
-            onChange={(e) => patch({ cap: +e.target.value })}
+            value={Number.isNaN(c.cap) ? "" : c.cap}
+            onChange={(e) => patch({ cap: numericDraft(e.target.value) })}
           />
         </label>
       )}{" "}
@@ -124,11 +162,11 @@ export function Settings({
             #{i + 1}
             <input
               type="number"
-              value={v}
+              value={Number.isNaN(v) ? "" : v}
               onChange={(e) =>
                 patch({
                   placement: c.placement.map((n, j) =>
-                    j === i ? +e.target.value : n,
+                    j === i ? numericDraft(e.target.value) : n,
                   ),
                 })
               }

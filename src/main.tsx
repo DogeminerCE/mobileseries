@@ -1,13 +1,8 @@
+import { listen } from "./live";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { onIdTokenChanged, signOut } from "firebase/auth";
-import {
-  onSnapshot,
-  collection,
-  doc,
-  setDoc,
-  deleteDoc,
-} from "firebase/firestore";
+import { collection, doc, setDoc, deleteDoc } from "firebase/firestore";
 import { Search } from "lucide-react";
 import { db, auth, demo, login } from "./client";
 import { defaults, standings, type Config } from "./royale";
@@ -26,18 +21,29 @@ function Drops({
   admin: boolean;
 }) {
   const [cursor, move] = useState({ x: 50, y: 50 });
+  const [mapState, mapStatus] = useState("Loading…");
   const [team, choose] = useState(own || c.duos[0]?.key),
     [spots, set] = useState<any[]>([]);
   useEffect(() => {
-    if (!c.map) return;
+    if (!c.duos.some((d) => d.key === team)) choose(own || c.duos[0]?.key);
+  }, [c.duos, team, own]);
+  useEffect(() => {
+    if (!c.map || (!c.visible && !admin && !own)) {
+      mapStatus("");
+      return;
+    }
     const ref = collection(db, "sessions", sid, "drops");
     if (c.visible || admin)
-      return onSnapshot(ref, (s) =>
-        set(s.docs.map((d) => ({ ...d.data(), key: d.id }))),
+      return listen(
+        ref,
+        (s) => set(s.docs.map((d) => ({ ...d.data(), key: d.id }))),
+        mapStatus,
       );
     if (own)
-      return onSnapshot(doc(ref, own), (s) =>
-        set(s.exists() ? [{ ...s.data(), key: own }] : []),
+      return listen(
+        doc(ref, own),
+        (s) => set(s.exists() ? [{ ...s.data(), key: own }] : []),
+        mapStatus,
       );
   }, [sid, c.map, c.visible, own, admin]);
   if (!c.map)
@@ -47,6 +53,7 @@ function Drops({
   return (
     <section>
       <h2>Drop map</h2>
+      {mapState && <p role="status">{mapState}</p>}
       <p>
         {c.visible ? "Public drops" : "Private · duo and organizers only"} ·{" "}
         {own || admin
@@ -151,10 +158,10 @@ function App() {
       name: demo ? "Demo admin" : "",
       admin: demo,
     }),
-    [error, fail] = useState("");
+    [error, fail] = useState("Loading…");
   useEffect(
     () =>
-      onSnapshot(
+      listen(
         collection(db, "sessions"),
         (snap) =>
           set((prev) => ({
@@ -165,7 +172,7 @@ function App() {
                 .map((d) => [d.id, d.data() as Public]),
             ),
           })),
-        () => fail("Live connection unavailable"),
+        fail,
       ),
     [],
   );
@@ -315,7 +322,13 @@ function App() {
         ))}
         {user.admin && <button onClick={() => view("Admin")}>Admin</button>}
       </nav>
-      {error}
+      {error && (
+        <p role="status" className="notice">
+          {error === "Loading…"
+            ? "Loading standings…"
+            : error + " Showing last available data."}
+        </p>
+      )}
       {tab === "Admin" && user.admin && (
         <Admin
           key={sid}
@@ -364,7 +377,7 @@ function App() {
                   )}
                 </div>
               ))}
-              {!visible.length && (
+              {!error && !visible.length && (
                 <section>
                   {rows.length
                     ? "No matching players"

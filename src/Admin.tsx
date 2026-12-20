@@ -1,16 +1,23 @@
+import { listen } from "./live";
 import { useState, useEffect } from "react";
 import {
   collection,
   doc,
   getDoc,
-  onSnapshot,
   query,
   orderBy,
   limit,
 } from "firebase/firestore";
 import { db } from "./client";
-import { save, type Public } from "./store";
-import { contract, result, type Match, type Config } from "./royale";
+import { EligibilityWarning, save, type Public } from "./store";
+import {
+  matchedDuo,
+  settings,
+  contract,
+  result,
+  type Match,
+  type Config,
+} from "./royale";
 const json = (v: unknown) => JSON.stringify(v, null, 2);
 function manual(c: Config): Match {
   return {
@@ -57,11 +64,65 @@ export default function Admin({
   actor: string;
   select: (s: string) => void;
 }) {
-  const { config: c, games, revision } = data;
+  const { config: c, revision } = data;
+  const [privateGames, index] = useState<Public["games"]>({});
+  const [indexState, indexStatus] = useState("Loading…"),
+    [auditState, auditStatus] = useState("Loading…");
+  const games = { ...privateGames, ...data.games };
+  useEffect(
+    () =>
+      listen(
+        doc(db, "sessions", sid, "private", "index"),
+        (s) => index(s.data()?.games ?? {}),
+        indexStatus,
+      ),
+    [sid],
+  );
+  async function persist(id: string, input: Parameters<typeof save>[3]) {
+    try {
+      return await save(db, id, actor, input);
+    } catch (e) {
+      if (!(e instanceof EligibilityWarning)) throw e;
+      if (!confirm(e.message + "\nContinue with this eligibility exception?"))
+        throw Error("Cancelled. No changes saved.");
+      return save(db, id, actor, { ...input, confirmed: e.message });
+    }
+  }
   const storage = "royale:" + actor + ":" + sid;
-  const [draft, set] = useState<Draft | null>(() =>
-      JSON.parse(localStorage.getItem(storage) || "null"),
-    ),
+  const [draft, set] = useState<Draft | null>(() => {
+      try {
+        const d = JSON.parse(localStorage.getItem(storage) || "null");
+        if (
+          !d ||
+          typeof d.key !== "string" ||
+          typeof d.notes !== "string" ||
+          !Number.isFinite(d.order) ||
+          !settings.safeParse(d.expectedConfig).success ||
+          !Array.isArray(d.match?.teams)
+        )
+          return null;
+        const relaxed = {
+          ...d.match,
+          teams: d.match.teams.map((t) => ({
+            ...t,
+            placement: null,
+            players: t.players.map((p) => ({ ...p, eliminations: null })),
+          })),
+        };
+        if (
+          !contract.safeParse(relaxed).success ||
+          d.match.teams.some((t) =>
+            [t.placement, ...t.players.map((p) => p.eliminations)].some(
+              (v) => v !== null && typeof v !== "number",
+            ),
+          )
+        )
+          return null;
+        return d;
+      } catch {
+        return null;
+      }
+    }),
     [preview, show] = useState(""),
     [undo, remember] = useState<{
       index: number;
@@ -71,7 +132,7 @@ export default function Admin({
     [log, history] = useState<string[]>([]);
   useEffect(
     () =>
-      onSnapshot(
+      listen(
         query(
           collection(db, "sessions", sid, "audit"),
           orderBy("at", "desc"),
@@ -86,6 +147,7 @@ export default function Admin({
               );
             }),
           ),
+        auditStatus,
       ),
     [sid],
   );
@@ -157,7 +219,7 @@ export default function Admin({
     show(json({ game: draft.order, ...game, issues }));
   }
   async function commit(voided = false) {
-    const action = await save(db, sid, actor, {
+    const action = await persist(sid, {
       ...draft,
       match: contract.parse(m),
       voided,
@@ -180,12 +242,15 @@ export default function Admin({
     <section>
       <h2>Event desk</h2>
       <Settings
-        key={JSON.stringify(c)}
         initial={c}
         commit={async (config, create) => {
           const id = create ? prompt("New session slug") : sid;
-          if (!id || !/^[a-z0-9-]{1,40}$/.test(id)) return;
-          await save(db, id, actor, {
+          if (id === null) throw Error("Creation cancelled.");
+          if (!/^[a-z0-9-]{1,40}$/.test(id))
+            throw Error(
+              "Use 1–40 lowercase letters, digits or hyphens for the session slug.",
+            );
+          await persist(id, {
             config,
             revision: create ? 0 : revision,
           });
@@ -196,6 +261,7 @@ export default function Admin({
       {revision > 0 && (
         <>
           <h3>Review & results</h3>
+          {indexState && <p role="status">{indexState}</p>}
           {matches.map(([k, g]) => {
             const conflict =
               g.order &&
@@ -242,6 +308,7 @@ export default function Admin({
                 accept=".json,application/json"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
+                  e.target.value = "";
                   if (f)
                     run(async () => {
                       if (f.size > 262144) throw Error("Maximum 256 KiB");
@@ -258,6 +325,7 @@ export default function Admin({
                 Game number
                 <input
                   type="number"
+                  inputMode="numeric"
                   min={1}
                   max={c.games}
                   value={draft.order}
@@ -272,19 +340,7 @@ export default function Admin({
                 ))}
               </details>
               {m.teams.map((t, i) => {
-                const matched =
-                  t.players.length === 2 &&
-                  t.players.every((p) => !p.isBot) &&
-                  roster.filter((pair) =>
-                    pair.players.every((p) =>
-                      t.players.some((o) =>
-                        o.epicAccountId && p.epicAccountId
-                          ? o.epicAccountId === p.epicAccountId
-                          : o.displayName?.toLowerCase() ===
-                            p.displayName.toLowerCase(),
-                      ),
-                    ),
-                  ).length === 1;
+                const matched = matchedDuo(c, t.players);
                 return (
                   <div className="entry" key={i}>
                     <div>
@@ -295,7 +351,35 @@ export default function Admin({
                             p.displayName || p.epicAccountId || "Anonymous",
                         )
                         .join(" + ")}
-                      {matched && resolve !== i ? (
+                      {t.players.length > 2 ? (
+                        <div className="notice">
+                          Extra players block publication. Remove stale entries
+                          after checking their eliminations.
+                          {t.players.map((p, j) => (
+                            <button
+                              key={j}
+                              onClick={() => {
+                                if (
+                                  confirm(
+                                    "Remove player " +
+                                      (j + 1) +
+                                      " and their " +
+                                      (p.eliminations ?? "unknown") +
+                                      " eliminations?",
+                                  )
+                                )
+                                  modify((d) => {
+                                    d.match.teams[i].players.splice(j, 1);
+                                    d.match.complete = false;
+                                  });
+                              }}
+                            >
+                              Remove {p.displayName || p.epicAccountId || j + 1}{" "}
+                              ({p.eliminations ?? "?"})
+                            </button>
+                          ))}
+                        </div>
+                      ) : matched && resolve !== i ? (
                         <button tabIndex={-1} onClick={() => pick(i)}>
                           Change
                         </button>
@@ -304,13 +388,21 @@ export default function Admin({
                           value=""
                           aria-label="Assign duo"
                           onChange={(e) => {
-                            modify(
-                              (d) =>
-                                (d.match.teams[i].players = assignPair(
-                                  t.players,
-                                  roster[+e.target.value].players,
-                                )),
-                            );
+                            try {
+                              modify(
+                                (d) =>
+                                  (d.match.teams[i].players = assignPair(
+                                    t.players,
+                                    roster[+e.target.value].players,
+                                  )),
+                              );
+                            } catch (error) {
+                              alert(
+                                error instanceof Error
+                                  ? error.message
+                                  : "Could not assign this duo.",
+                              );
+                            }
                             pick(-1);
                           }}
                         >
@@ -336,6 +428,7 @@ export default function Admin({
                           </span>
                           <input
                             type="number"
+                            inputMode="numeric"
                             required
                             min={j ? 0 : 1}
                             max={j ? 10000 : 100}
@@ -470,6 +563,7 @@ export default function Admin({
       )}
       <details>
         <summary>Audit history</summary>
+        {auditState && <p role="status">{auditState}</p>}
         {log.map((s, i) => (
           <p key={i}>{s}</p>
         ))}

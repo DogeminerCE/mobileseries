@@ -52,9 +52,19 @@ if (!demo && location.pathname === "/drop-map" && query.has("code")) {
     })
       .then((r) => r.json())
       .then((r) => signInWithCustomToken(auth, r.token))
-      .catch(() =>
+      .catch((error) =>
         alert(
-          "Epic sign-in failed. Open this page in Safari or Chrome outside Discord or Instagram and retry.",
+          {
+            "auth/network-request-failed":
+              "You appear to be offline. Reconnect and sign in again.",
+            "auth/user-disabled":
+              "This account is disabled. Contact the tournament organizer.",
+            "auth/invalid-custom-token":
+              "The sign-in expired. Start Epic sign-in again.",
+            "auth/too-many-requests":
+              "Too many attempts. Wait a few minutes before trying again.",
+          }[error?.code] ??
+            "Epic sign-in failed. Open this page in Safari or Chrome outside Discord or Instagram and retry.",
         ),
       );
   }

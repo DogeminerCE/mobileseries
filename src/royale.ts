@@ -186,16 +186,7 @@ export function result(
   let ok = m.complete && m.teams.length > 0;
   const scores = m.teams.map((t) => {
     const pair = t.players.map((p) => {
-      const exact =
-        p.epicAccountId && roster.find((r) => r.id === p.epicAccountId);
-      const names = roster.filter(
-        (r) => p.displayName && norm(r.name) === norm(p.displayName),
-      );
-      const r =
-        exact ||
-        (names.length === 1 && (!p.epicAccountId || !names[0].id)
-          ? names[0]
-          : null);
+      const r = matchPlayer(roster, p);
       if (!r || used.has(r) || p.isBot || p.eliminations === null) {
         ok = false;
         issues.push(
@@ -318,6 +309,11 @@ export function standings(c: Config, g: Games) {
 }
 export function mergeRecording(first: Match, next: Match) {
   const merged = structuredClone(first);
+  merged.warnings.push(...next.warnings);
+  merged.startedAt ??= next.startedAt;
+  merged.durationMs ??= next.durationMs;
+  merged.gameVersion ??= next.gameVersion;
+  merged.playlist ??= next.playlist;
   const conflicts: string[] = [];
   for (const team of next.teams) {
     const target = merged.teams.find((t) => t.teamIndex === team.teamIndex);
@@ -386,6 +382,8 @@ export function mergeRecording(first: Match, next: Match) {
 }
 type Players = Match["teams"][number]["players"];
 export function assignPair(old: Players, pair: Players) {
+  if (old.length > 2)
+    throw Error("Resolve extra players before assigning a duo.");
   const used = new Set<number>();
   const indices = pair.map((p) =>
     old.findIndex(
@@ -432,4 +430,60 @@ export function rosterPaste(text: string) {
         ],
       };
     });
+}
+export function matchPlayer<T extends { id?: string | null; name: string }>(
+  roster: T[],
+  p: { epicAccountId?: string | null; displayName?: string | null },
+) {
+  const exact = p.epicAccountId && roster.find((r) => r.id === p.epicAccountId);
+  if (exact) return exact;
+  const names = roster.filter(
+    (r) => p.displayName && norm(r.name) === norm(p.displayName),
+  );
+  return names.length === 1 && (!p.epicAccountId || !names[0].id)
+    ? names[0]
+    : null;
+}
+export function matchedDuo(c: Config, players: Players) {
+  const roster = c.duos.flatMap((d) =>
+    d.players.map((p) => ({ ...p, key: d.key })),
+  );
+  const [a, b] = players.map((p) => matchPlayer(roster, p));
+  return (
+    players.length === 2 &&
+    !players.some((p) => p.isBot) &&
+    !!a &&
+    !!b &&
+    a !== b &&
+    a.key === b.key
+  );
+}
+export function eligibility(
+  sid: string,
+  c: Config,
+  prior: { config: Config; games: Games }[],
+) {
+  if (sid !== "q2" && sid !== "final") return "";
+  const eligible = prior.flatMap((s) =>
+    standings(s.config, s.games)
+      .filter((r) => r.qual === "Win" || r.qual === "Points")
+      .flatMap((r) => r.players),
+  );
+  const flagged = c.duos
+    .flatMap((d) => d.players)
+    .filter((p) => {
+      const found = eligible.some((r) =>
+        p.id && r.id ? p.id === r.id : norm(p.name) === norm(r.name),
+      );
+      return sid === "q2" ? found : !found;
+    });
+  return flagged.length
+    ? (sid === "q2"
+        ? "Already qualified in Q1: "
+        : "No confirmed qualification for the Final: ") +
+        flagged.map((p) => p.name).join(", ")
+    : "";
+}
+export function numericDraft(value: string) {
+  return value.trim() === "" ? NaN : Number(value);
 }

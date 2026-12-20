@@ -768,3 +768,21 @@ section label input[type="checkbox"] {
     font-size: 11px;
   }
 }
+.notice {
+  padding: 12px 16px;
+  border: 1px solid #ffd886;
+  background: #392f19;
+  color: #fff0c5;
+  border-radius: 9px;
+}
+@media (max-width: 760px) {
+  section input[inputmode="numeric"] {
+    appearance: textfield;
+    -moz-appearance: textfield;
+  }
+  section input[inputmode="numeric"]::-webkit-inner-spin-button,
+  section input[inputmode="numeric"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+}

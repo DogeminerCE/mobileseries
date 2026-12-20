@@ -115,12 +115,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         // Firebase Auth automatically sets this claim on the created user
         claims: {
           epic_display_name: displayName,
-          royale_admin:
-            !!accountId &&
-            (process.env.EPIC_ADMIN_IDS || "")
-              .split(",")
-              .map((id) => id.trim())
-              .includes(accountId),
+          royale_admin: isAdminId(accountId, process.env.EPIC_ADMIN_IDS),
         },
       },
       serviceAccount.private_key,
@@ -138,4 +133,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   } catch (err: any) {
     return res.status(500).json({ error: "Internal server error" });
   }
+}
+
+export function isAdminId(id: string, ids = "") {
+  return (
+    !!id?.trim() &&
+    ids
+      .split(",")
+      .some((v) => v.trim().toLowerCase() === id.trim().toLowerCase())
+  );
 }
