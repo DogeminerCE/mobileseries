@@ -1,3 +1,9 @@
+if (process.env.ROY_RULES)
+  await fetch("http://127.0.0.1:8187/", {
+    signal: AbortSignal.timeout(1500),
+  }).catch(() => {
+    throw Error("Firestore emulator unavailable. Run bash scripts/emulator.sh");
+  });
 import test from "node:test";
 import assert from "node:assert/strict";
 import { initializeApp, deleteApp } from "firebase/app";
@@ -131,6 +137,29 @@ test(
       );
       match.fileSha256 = "c".repeat(64);
       await assert.rejects(save(db, id, "ingest", { match }), /Duplicate/);
+      await save(db, id, "admin", { key, match, voided: true });
+      match.fileSha256 = "a".repeat(64);
+      const retry = await save(db, id, "admin", {
+        match,
+        order: 2,
+        expectedConfig: { ...defaults[0], duos: [{ key: "a", players }] },
+      });
+      assert.ok(retry.startsWith("published"));
+      await assert.rejects(
+        save(db, id, "admin", {
+          match,
+          key: retry.split(" ")[1],
+          expectedVersion: 1,
+        }),
+        /changed/,
+      );
+      await assert.rejects(
+        save(db, id, "admin", {
+          match: { ...match, fileSha256: null, matchId: "new" },
+          order: 2,
+        }),
+        /available/,
+      );
     } finally {
       await deleteApp(app);
     }

@@ -23,7 +23,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (
     typeof sid !== "string" ||
     !/^[a-z0-9-]{1,40}$/.test(sid) ||
-    req.headers["content-type"]?.split(";")[0] !== "application/json"
+    req.headers["content-type"]?.split(";")[0].trim().toLowerCase() !==
+      "application/json"
   )
     return res.status(400).end();
   if (
@@ -33,7 +34,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(413).end();
   const parsed = contract.safeParse(req.body);
   if (!parsed.success || (!parsed.data.matchId && !parsed.data.fileSha256))
-    return res.status(422).end();
+    return res
+      .status(422)
+      .end(
+        parsed.success
+          ? "Provide matchId or fileSha256"
+          : parsed.error.issues[0].path.join(".") +
+              " " +
+              parsed.error.issues[0].message,
+      );
   const app = initializeApp(firebaseConfig, crypto.randomUUID());
   try {
     const sa = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT || "{}");

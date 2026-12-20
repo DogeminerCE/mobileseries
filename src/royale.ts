@@ -31,13 +31,13 @@ export const contract = z.strictObject({
       z.strictObject({
         teamIndex: count,
         placement: z.int().min(1).max(100).nullable(),
-        players: z.array(player).max(2),
+        players: z.array(player).max(100),
       }),
     )
     .max(100),
   warnings: z
     .array(z.strictObject({ code: str, message: z.string().max(1000) }))
-    .max(100),
+    .max(500),
 });
 export type Match = z.infer<typeof contract>;
 const duo = z.strictObject({
@@ -75,6 +75,7 @@ export const settings = z
     );
   }, "Duplicate duo key or account");
 export type Config = z.infer<typeof settings>;
+const places = [60, 50, 45, 40, 35, 30, 27, 24, 21, 18, 15, 12, 9, 6, 3];
 export const defaults = ["2026-12-27", "2027-01-02", "2027-01-03"].map(
   (date, i) =>
     settings.parse({
@@ -83,10 +84,10 @@ export const defaults = ["2026-12-27", "2027-01-02", "2027-01-03"].map(
       time: "TBA",
       prizes: "TBA",
       games: i === 2 ? 6 : 5,
-      placement: [],
-      perElim: null,
-      cap: null,
-      ties: [],
+      placement: places,
+      perElim: 2,
+      cap: 10,
+      ties: ["wins", "avgElims", "avgPlace"],
       winners: i === 2 ? 0 : 5,
       consistency: i === 2 ? 0 : 5,
       passDown: null,
@@ -97,18 +98,9 @@ export const defaults = ["2026-12-27", "2027-01-02", "2027-01-03"].map(
 );
 export const source =
   "https://fnapi.osirion.gg/v1/tournaments?includeHistoricData=true&region=EU";
-const places = [60, 50, 45, 40, 35, 30, 27, 24, 21, 18, 15, 12, 9, 6, 3];
 export const templates = [
   [
-    "Build Reload finals · incomplete",
-    null,
-    [],
-    null,
-    "S44_ReloadDuosCashCup (no finals window)",
-    null,
-  ],
-  [
-    "Build Reload R1",
+    "Duos Reload Cash Cup (Build)",
     2,
     places,
     10,
@@ -157,6 +149,7 @@ export const templates = [
 }));
 export type Game = {
   order?: number;
+  version?: number;
   matchId: string | null;
   fileSha256: string | null;
   status: "review" | "published" | "void";
@@ -176,7 +169,9 @@ export function result(
   for (const field of ["matchId", "fileSha256"] as const)
     if (
       m[field] &&
-      Object.entries(g).some(([k, v]) => k !== key && v[field] === m[field])
+      Object.entries(g).some(
+        ([k, v]) => k !== key && v.status !== "void" && v[field] === m[field],
+      )
     )
       throw Error("Duplicate " + field);
   const roster = c.duos.flatMap((d) =>
@@ -270,7 +265,7 @@ export function standings(c: Config, g: Games) {
           .filter((s) => s.key === d.key)
           .map((s) => ({
             ...s,
-            game: i + 1,
+            game: v.order ?? i + 1,
             points:
               (c.placement[s.place - 1] ?? 0) +
               Math.min(s.elims, c.cap ?? Infinity) * c.perElim!,
@@ -287,6 +282,8 @@ export function standings(c: Config, g: Games) {
         avgElims: elims / n,
         avgPlace: history.reduce((a, b) => a + b.place, 0) / n,
         qual: "",
+        tied: false,
+        rank: 0,
       };
     })
     .filter((r) => r.history.length);
@@ -303,14 +300,20 @@ export function standings(c: Config, g: Games) {
   const spots =
     c.consistency + (c.passDown ? wins.length - new Set(wins).size : 0);
   const rest = rows.filter((r) => !wins.includes(r.key));
-  for (const r of rows)
+  for (const r of rows) {
+    r.rank = rows.findIndex((other) => !compare(other, r)) + 1;
+    r.tied = rows.some((other) => other !== r && !compare(other, r));
     r.qual = wins.includes(r.key)
       ? "Win"
-      : rest.indexOf(r) < spots
-        ? rest[spots] && !compare(r, rest[spots])
-          ? "Tie"
-          : "Points"
-        : "";
+      : spots > 0 &&
+          rest[spots] &&
+          !compare(rest[spots - 1], rest[spots]) &&
+          !compare(r, rest[spots])
+        ? "Tie"
+        : rest.indexOf(r) < spots
+          ? "Points"
+          : "";
+  }
   return rows;
 }
 export function mergeRecording(first: Match, next: Match) {
@@ -380,4 +383,53 @@ export function mergeRecording(first: Match, next: Match) {
   }
   merged.complete = false;
   return { merged, conflicts };
+}
+type Players = Match["teams"][number]["players"];
+export function assignPair(old: Players, pair: Players) {
+  const used = new Set<number>();
+  const indices = pair.map((p) =>
+    old.findIndex(
+      (o) => p.epicAccountId && o.epicAccountId === p.epicAccountId,
+    ),
+  );
+  for (const i of indices) if (i >= 0) used.add(i);
+  pair.forEach((p, i) => {
+    if (indices[i] >= 0) return;
+    const matches = old.flatMap((o, j) =>
+      !used.has(j) &&
+      p.displayName &&
+      o.displayName &&
+      norm(p.displayName) === norm(o.displayName)
+        ? [j]
+        : [],
+    );
+    if (matches.length === 1) {
+      indices[i] = matches[0];
+      used.add(matches[0]);
+    }
+  });
+  return pair.map((p, i) => {
+    const j =
+      indices[i] >= 0 ? indices[i] : old.findIndex((_, k) => !used.has(k));
+    used.add(j);
+    return { ...p, eliminations: old[j]?.eliminations ?? null };
+  });
+}
+export function rosterPaste(text: string) {
+  return text
+    .trimEnd()
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map((line) => {
+      const [a, b, x, y] = line.split("\t").map((v) => v.trim());
+      if (!a || !b)
+        throw Error("Each row needs two tab-separated player names.");
+      return {
+        key: crypto.randomUUID(),
+        players: [
+          { name: a, id: x || null },
+          { name: b, id: y || null },
+        ],
+      };
+    });
 }

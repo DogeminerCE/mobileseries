@@ -104,7 +104,7 @@ test("ingest rejects unauthorized, oversized, malformed", async () => {
   const req: any = {
     method: "POST",
     query: { session: "q1" },
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "Application/JSON; charset=UTF-8" },
     body: {},
   };
   await handler(req, res);
@@ -129,4 +129,100 @@ test("Osirion tournament, main scoring and encoded leaderboard", async (t) => {
   );
   await leaderboard("a&b", "window");
   assert.match(urls[1], /a%26b/);
+});
+import { assignPair, rosterPaste, templates } from "../src/royale";
+import oauth from "../api/epic-auth";
+import { readFileSync } from "node:fs";
+test("Cash Cup steps, stats beyond cap, game count and available templates", () => {
+  const d = defaults[0];
+  assert.deepEqual(
+    defaults.map((c) => c.games),
+    [5, 5, 6],
+  );
+  assert.deepEqual(d.ties, ["wins", "avgElims", "avgPlace"]);
+  assert.deepEqual(
+    d.placement.map((n, i) => n - (d.placement[i + 1] ?? 0)),
+    [10, 5, 5, 5, 5, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3],
+  );
+  assert.equal(d.cap, 10);
+  assert.equal(d.perElim, 2);
+  assert.ok(templates.every((t) => t.points.perElim !== null));
+  const r = standings(
+    { ...d, duos: c.duos },
+    { a: { ...a, scores: [{ key: "a", place: 1, elims: 12 }] } },
+  )[0];
+  assert.deepEqual([r.points, r.elims, r.avgElims], [80, 12, 12]);
+});
+test("entire boundary tie, average stats, win order and void replacement", () => {
+  const tied = standings({ ...c, winners: 0, consistency: 1, ties: [] }, { a });
+  assert.deepEqual(
+    tied.map((r) => [r.rank, r.qual]),
+    [
+      [1, "Tie"],
+      [1, "Tie"],
+    ],
+  );
+  const b = {
+    ...a,
+    order: 1,
+    scores: [
+      { key: "b", place: 1, elims: 0 },
+      { key: "a", place: 2, elims: 0 },
+    ],
+  };
+  const rows = standings(
+    { ...c, winners: 1, ties: defaults[0].ties, perElim: 0 },
+    { a: { ...a, order: 2 }, b },
+  );
+  assert.equal(rows[0].key, "b");
+  assert.equal(rows[0].qual, "Win");
+  assert.deepEqual(
+    rows[0].history.map((h) => h.game),
+    [1, 2],
+  );
+  assert.equal(rows[0].avgElims, 4);
+  assert.equal(rows[0].avgPlace, 1.5);
+  assert.equal(
+    result(c, { a: { ...a, status: "void" } }, m, "b").status,
+    "published",
+  );
+});
+test("spreadsheet import and reversed identity assignment", () => {
+  assert.equal(rosterPaste("A\tB\nC\tD").length, 2);
+  const pair = structuredClone(m.teams[0].players);
+  pair[0].eliminations = 7;
+  assert.equal(assignPair([...pair].reverse(), pair)[0].eliminations, 7);
+});
+test("messy replays stay in review with bounded warnings and player counts", () => {
+  const messy = structuredClone(m);
+  messy.teams[0].players = Array(21).fill(m.teams[0].players[0]);
+  messy.warnings = Array(120).fill({ code: "a", message: "b" });
+  assert.equal(result(c, {}, contract.parse(messy), "x").status, "review");
+  assert.throws(() =>
+    contract.parse({ ...messy, warnings: Array(501).fill(messy.warnings[0]) }),
+  );
+  for (const file of process.env.ROY_SAMPLES?.split(":") ?? []) {
+    const sample = contract.parse(JSON.parse(readFileSync(file, "utf8")));
+    assert.equal(result(c, {}, sample, "x").status, "review");
+    console.log("review", file);
+  }
+});
+test("OAuth rejects malformed bodies and unlisted callbacks before exchange", async () => {
+  process.env.EPIC_REDIRECT_URIS =
+    "https://www.example.com/drop-map,https://preview.example.com/drop-map";
+  const res: any = {
+    status(n) {
+      this.code = n;
+      return this;
+    },
+    json() {},
+  };
+  for (const body of [
+    null,
+    { code: 1, redirectUri: "https://www.example.com/drop-map" },
+    { code: "a", redirectUri: "https://evil.example.com/drop-map" },
+  ]) {
+    await oauth({ method: "POST", body } as any, res);
+    assert.equal(res.code, 400);
+  }
 });

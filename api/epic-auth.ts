@@ -6,10 +6,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(405).json({ error: "Method not allowed" });
   }
 
-  const { code, redirectUri } = req.body;
+  const { code, redirectUri } = req.body ?? {};
 
-  if (!code || !redirectUri) {
-    return res.status(400).json({ error: "Missing code or redirectUri" });
+  const redirects = (process.env.EPIC_REDIRECT_URIS || "")
+    .split(",")
+    .map((s) => s.trim());
+  if (
+    typeof code !== "string" ||
+    !code.trim() ||
+    code.length > 4096 ||
+    typeof redirectUri !== "string" ||
+    !redirectUri ||
+    !redirects.includes(redirectUri)
+  ) {
+    return res.status(400).json({ error: "Invalid code or callback" });
   }
 
   const clientId = process.env.EPIC_CLIENT_ID;
@@ -28,12 +38,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       throw new Error("Missing keys in FIREBASE_SERVICE_ACCOUNT");
     }
   } catch (error) {
-    return res
-      .status(500)
-      .json({
-        error:
-          "Server configuration error: FIREBASE_SERVICE_ACCOUNT is malformed.",
-      });
+    return res.status(500).json({
+      error:
+        "Server configuration error: FIREBASE_SERVICE_ACCOUNT is malformed.",
+    });
   }
 
   try {
@@ -77,7 +85,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     // 2. Fetch the user's Epic Display Name
     const accountRes = await fetch(
-      `https://api.epicgames.dev/epic/id/v2/accounts?accountId=${accountId}`,
+      `https://api.epicgames.dev/epic/id/v2/accounts?accountId=${encodeURIComponent(accountId)}`,
       {
         method: "GET",
         headers: {

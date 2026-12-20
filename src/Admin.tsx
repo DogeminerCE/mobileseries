@@ -10,14 +10,7 @@ import {
 } from "firebase/firestore";
 import { db } from "./client";
 import { save, type Public } from "./store";
-import {
-  contract,
-  settings,
-  templates,
-  result,
-  type Match,
-  type Config,
-} from "./royale";
+import { contract, result, type Match, type Config } from "./royale";
 const json = (v: unknown) => JSON.stringify(v, null, 2);
 function manual(c: Config): Match {
   return {
@@ -43,6 +36,16 @@ function manual(c: Config): Match {
     })),
   };
 }
+import { Settings } from "./Settings";
+import { assignPair } from "./royale";
+type Draft = {
+  match: Match;
+  key: string;
+  order: number;
+  expectedVersion?: number;
+  expectedConfig: Config;
+  notes: string;
+};
 export default function Admin({
   sid,
   data,
@@ -54,32 +57,17 @@ export default function Admin({
   actor: string;
   select: (s: string) => void;
 }) {
-  const { config: c, games } = data;
-  const [revision, base] = useState(data.revision),
-    [configRevision, setConfigRevision] = useState(data.revision);
-  const [busy, lock] = useState(false);
-  async function commit(input: Parameters<typeof save>[3]) {
-    lock(true);
-    try {
-      const action = await save(db, sid, actor, {
-        ...input,
-        revision: input.config ? configRevision : revision,
-      });
-      base(data.revision + 1);
-      if (input.config || configRevision === data.revision)
-        setConfigRevision(data.revision + 1);
-      edit("");
-      show("");
-      alert(action + " saved");
-    } finally {
-      lock(false);
-    }
-  }
-  const [draft, set] = useState(json(c)),
-    [raw, edit] = useState(""),
-    [key, pick] = useState(""),
-    [notes, note] = useState(""),
+  const { config: c, games, revision } = data;
+  const storage = "royale:" + actor + ":" + sid;
+  const [draft, set] = useState<Draft | null>(() =>
+      JSON.parse(localStorage.getItem(storage) || "null"),
+    ),
     [preview, show] = useState(""),
+    [undo, remember] = useState<{
+      index: number;
+      row: Match["teams"][number];
+    } | null>(null),
+    [resolve, pick] = useState(-1),
     [log, history] = useState<string[]>([]);
   useEffect(
     () =>
@@ -101,6 +89,41 @@ export default function Admin({
       ),
     [sid],
   );
+  function change(next: Draft | null) {
+    set(next);
+    show("");
+    if (next) localStorage.setItem(storage, json(next));
+    else localStorage.removeItem(storage);
+  }
+  function modify(fn: (d: Draft) => void) {
+    const d = structuredClone(draft);
+    fn(d);
+    change(d);
+  }
+  const m = draft?.match;
+  const roster = manual(c).teams;
+  function load(match: Match, key = "", notes = "") {
+    if (draft && !confirm("Replace the current local draft?")) return;
+    const g = games[key];
+    change({
+      match,
+      key,
+      expectedVersion: g?.version,
+      expectedConfig: c,
+      notes,
+      order:
+        g?.order ??
+        Array.from({ length: c.games }, (_, i) => i + 1).find(
+          (n) =>
+            !Object.values(games).some(
+              (v) => v.order === n && v.status === "published",
+            ),
+        ) ??
+        1,
+    });
+    remember(null);
+    pick(-1);
+  }
   async function run(fn: () => unknown) {
     try {
       await fn();
@@ -108,30 +131,18 @@ export default function Admin({
       alert(String(e));
     }
   }
-  function change(m: Match) {
-    edit(json(m));
-    show("");
-  }
-  let m: Match;
-  try {
-    m = contract.parse(JSON.parse(raw));
-  } catch {}
-  function previewMatch() {
-    const parsed = contract.parse(JSON.parse(raw));
-    const existing = Object.entries(games).find(
-      ([, g]) =>
-        parsed.matchId && g.matchId === parsed.matchId && g.status === "review",
-    );
-    if (!key && existing) {
-      if (parsed.fileSha256 && existing[1].fileSha256 === parsed.fileSha256)
-        throw Error("Duplicate recording");
-      show(
-        json({
-          status: "review",
-          action:
-            "Attach recording to " + existing[0] + " and check for conflicts",
-        }),
-      );
+  function check() {
+    const parsed = contract.parse(m);
+    if (
+      !draft.key &&
+      Object.values(games).some(
+        (g) =>
+          parsed.matchId &&
+          g.matchId === parsed.matchId &&
+          g.status === "review",
+      )
+    ) {
+      show(json({ status: "review", action: "Merge recording" }));
       return;
     }
     let issues: string[] = [];
@@ -139,123 +150,39 @@ export default function Admin({
       c,
       games,
       parsed,
-      key,
+      draft.key,
       false,
-      (list) => (issues = list),
+      (v) => (issues = v),
     );
-    show(json({ ...game, issues }));
+    show(json({ game: draft.order, ...game, issues }));
   }
-  const roster = manual(c).teams;
-  function load(v: Match, k = "", n = "") {
-    base(data.revision);
-    pick(k);
-    note(n);
-    change(v);
+  async function commit(voided = false) {
+    const action = await save(db, sid, actor, {
+      ...draft,
+      match: contract.parse(m),
+      voided,
+    });
+    change(null);
+    remember(null);
+    alert(action + " saved");
   }
   return (
     <section>
       <h2>Event desk</h2>
-      {busy && <p>Saving…</p>}
-      {!busy && revision !== data.revision && (
-        <p>
-          Session updated. Your draft is preserved. Copy any edits before
-          reopening the match or{" "}
-          <button
-            onClick={() => {
-              set(json(c));
-              setConfigRevision(data.revision);
-              base(data.revision);
-              edit("");
-            }}
-          >
-            Reload settings
-          </button>
-        </p>
-      )}
-      <details open={!revision}>
-        <summary>Session settings & duo roster</summary>
-        <p>
-          Edit the JSON below. Each duo needs a permanent key and two players.
-          Use null for unknown IDs. Map accepts a local image path or an empty
-          string to hide. Visible shares drops publicly. Placement starts at
-          first place. Ties accept wins, avgElims, avgPlace and elims, in order.
-        </p>
-        <button
-          onClick={() =>
-            run(() => {
-              const d = JSON.parse(draft);
-              d.duos.push({
-                key: crypto.randomUUID(),
-                players: [
-                  { name: "", id: null },
-                  { name: "", id: null },
-                ],
-              });
-              set(json(d));
-            })
-          }
-        >
-          Add duo
-        </button>
-        <label>
-          Import duos JSON{" "}
-          <input
-            type="file"
-            onChange={(e) =>
-              run(async () => {
-                const f = e.target.files[0];
-                set(
-                  json({
-                    ...JSON.parse(draft),
-                    duos: JSON.parse(await f.text()),
-                  }),
-                );
-              })
-            }
-          />
-        </label>
-        <p>Copy points only · event game count and tiebreaks stay editable</p>
-        {templates.map((t) => (
-          <button
-            key={t.label}
-            title={String(t.window)}
-            onClick={() =>
-              run(() => set(json({ ...JSON.parse(draft), ...t.points })))
-            }
-          >
-            {t.label}
-          </button>
-        ))}
-        <textarea
-          aria-label="Session JSON"
-          value={draft}
-          onChange={(e) => set(e.target.value)}
-        />
-        <button
-          onClick={() =>
-            run(() =>
-              commit({ config: settings.parse(JSON.parse(draft)), revision }),
-            )
-          }
-        >
-          Save session
-        </button>
-        <button
-          onClick={() =>
-            run(async () => {
-              const id = prompt("New session slug");
-              if (!id || !/^[a-z0-9-]{1,40}$/.test(id)) return;
-              await save(db, id, actor, {
-                config: settings.parse(JSON.parse(draft)),
-                revision: 0,
-              });
-              select(id);
-            })
-          }
-        >
-          Create as new session
-        </button>
-      </details>
+      <Settings
+        key={JSON.stringify(c)}
+        initial={c}
+        commit={async (config, create) => {
+          const id = create ? prompt("New session slug") : sid;
+          if (!id || !/^[a-z0-9-]{1,40}$/.test(id)) return;
+          await save(db, id, actor, {
+            config,
+            revision: create ? 0 : revision,
+          });
+          select(id);
+          alert("Settings saved");
+        }}
+      />
       {revision > 0 && (
         <>
           <h3>Review & results</h3>
@@ -277,7 +204,8 @@ export default function Admin({
                 })
               }
             >
-              {g.status} · {g.matchId?.slice(0, 12) || k.slice(0, 8)}
+              {g.status} · {g.order ?? "—"} ·{" "}
+              {g.matchId?.slice(0, 12) || k.slice(0, 8)}
             </button>
           ))}
           <p>
@@ -287,48 +215,77 @@ export default function Admin({
             Upload v1{" "}
             <input
               type="file"
-              onChange={(e) =>
-                run(async () =>
-                  load(
-                    contract.parse(JSON.parse(await e.target.files[0].text())),
-                  ),
-                )
-              }
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f)
+                  run(async () => {
+                    if (f.size > 262144) throw Error("Maximum 256 KiB");
+                    load(contract.parse(JSON.parse(await f.text())));
+                  });
+              }}
             />
           </p>
-          {raw && (
+          {m && (
             <>
-              <p>{notes}</p>
-              {m && (
-                <>
-                  {m.warnings.map((w, i) => (
-                    <p key={i}>{w.message}</p>
-                  ))}
-                  <p>
-                    Assign a duo in player order. Verify both elimination counts
-                    before publishing.
-                  </p>
-                  {m.teams.map((t, i) => (
-                    <div className="entry" key={i}>
-                      <div>
-                        Team {t.teamIndex} ·
-                        {t.players
-                          .map(
-                            (p) =>
-                              p.displayName || p.epicAccountId || "Anonymous",
-                          )
-                          .join(" + ")}
+              <p>{draft.notes}</p>
+              <label>
+                Game number
+                <input
+                  type="number"
+                  min={1}
+                  max={c.games}
+                  value={draft.order}
+                  onChange={(e) => modify((d) => (d.order = +e.target.value))}
+                />
+              </label>
+              <p>Local draft · Placement, then eliminations in player order.</p>
+              <details>
+                <summary>{m.warnings.length} warnings</summary>
+                {m.warnings.map((w, i) => (
+                  <p key={i}>{w.message}</p>
+                ))}
+              </details>
+              {m.teams.map((t, i) => {
+                const matched =
+                  t.players.length === 2 &&
+                  t.players.every((p) => !p.isBot) &&
+                  roster.filter((pair) =>
+                    pair.players.every((p) =>
+                      t.players.some((o) =>
+                        o.epicAccountId && p.epicAccountId
+                          ? o.epicAccountId === p.epicAccountId
+                          : o.displayName?.toLowerCase() ===
+                            p.displayName.toLowerCase(),
+                      ),
+                    ),
+                  ).length === 1;
+                return (
+                  <div className="entry" key={i}>
+                    <div>
+                      #{t.teamIndex} ·{" "}
+                      {t.players
+                        .map(
+                          (p) =>
+                            p.displayName || p.epicAccountId || "Anonymous",
+                        )
+                        .join(" + ")}
+                      {matched && resolve !== i ? (
+                        <button tabIndex={-1} onClick={() => pick(i)}>
+                          Change
+                        </button>
+                      ) : (
                         <select
-                          aria-label="Assign duo"
-                          tabIndex={-1}
                           value=""
+                          aria-label="Assign duo"
                           onChange={(e) => {
-                            const pair = roster[+e.target.value];
-                            t.players = pair.players.map((p, j) => ({
-                              ...p,
-                              eliminations: t.players[j]?.eliminations ?? null,
-                            }));
-                            change(m);
+                            modify(
+                              (d) =>
+                                (d.match.teams[i].players = assignPair(
+                                  t.players,
+                                  roster[+e.target.value].players,
+                                )),
+                            );
+                            pick(-1);
                           }}
                         >
                           <option disabled value="">
@@ -340,102 +297,132 @@ export default function Admin({
                             </option>
                           ))}
                         </select>
-                      </div>
-                      {[
-                        t.placement,
-                        ...t.players.map((p) => p.eliminations),
-                      ].map((n, j) => (
+                      )}
+                    </div>
+                    {[t.placement, ...t.players.map((p) => p.eliminations)].map(
+                      (n, j) => (
                         <input
                           key={j}
                           type="number"
+                          required
                           min={j ? 0 : 1}
                           max={j ? 10000 : 100}
                           placeholder={j ? "K" + j : "#"}
                           aria-label={j ? "Elims " + j : "Place"}
                           value={n ?? ""}
-                          onChange={(e) => {
-                            const v =
-                              e.target.value === "" ? null : +e.target.value;
-                            if (j) t.players[j - 1].eliminations = v;
-                            else t.placement = v;
-                            change(m);
-                          }}
+                          onChange={(e) =>
+                            modify((d) => {
+                              const v =
+                                e.target.value === "" ? null : +e.target.value;
+                              const row = d.match.teams[i];
+                              if (j) row.players[j - 1].eliminations = v;
+                              else row.placement = v;
+                            })
+                          }
                         />
-                      ))}
+                      ),
+                    )}
+                    {t.players.length === 2 && (
                       <button
                         tabIndex={-1}
-                        aria-label="Remove team"
-                        onClick={() => {
-                          m.teams.splice(i, 1);
-                          change(m);
-                        }}
+                        onClick={() =>
+                          modify((d) => {
+                            const [a, b] = d.match.teams[i].players;
+                            [a.eliminations, b.eliminations] = [
+                              b.eliminations,
+                              a.eliminations,
+                            ];
+                          })
+                        }
                       >
-                        ×
+                        Swap
                       </button>
-                    </div>
-                  ))}
-                  <button
-                    onClick={() => {
-                      m.teams.push({
-                        teamIndex:
-                          Math.max(0, ...m.teams.map((t) => t.teamIndex)) + 1,
-                        placement: null,
-                        players: [],
-                      });
-                      change(m);
-                    }}
-                  >
-                    Add missing team
-                  </button>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={m.complete}
-                      onChange={(e) => {
-                        m.complete = e.target.checked;
-                        change(m);
+                    )}
+                    <button
+                      tabIndex={-1}
+                      aria-label="Remove team"
+                      onClick={() => {
+                        remember({ index: i, row: t });
+                        modify((d) => d.match.teams.splice(i, 1));
                       }}
-                    />{" "}
-                    I verified all teams and resolved conflicts
-                  </label>
-                </>
-              )}
-              <details>
-                <summary>Raw contract</summary>
-                <textarea
-                  value={raw}
-                  onChange={(e) => {
-                    show("");
-                    edit(e.target.value);
+                    >
+                      ×
+                    </button>
+                    {(!Number.isInteger(t.placement) ||
+                      t.placement < 1 ||
+                      t.placement > 100 ||
+                      t.players.some(
+                        (p) =>
+                          !Number.isInteger(p.eliminations) ||
+                          p.eliminations < 0 ||
+                          p.eliminations > 10000,
+                      )) && (
+                      <small>
+                        Check placement (1–100) and eliminations (0–10000)
+                      </small>
+                    )}
+                  </div>
+                );
+              })}
+              {undo && (
+                <button
+                  onClick={() => {
+                    modify((d) =>
+                      d.match.teams.splice(undo.index, 0, undo.row),
+                    );
+                    remember(null);
                   }}
-                />
-              </details>
-              <button onClick={() => run(previewMatch)}>Preview</button>
+                >
+                  Undo removal
+                </button>
+              )}
+              <button
+                onClick={() =>
+                  modify((d) =>
+                    d.match.teams.push({
+                      teamIndex:
+                        Math.max(0, ...m.teams.map((t) => t.teamIndex)) + 1,
+                      placement: null,
+                      players: [],
+                    }),
+                  )
+                }
+              >
+                Add missing team
+              </button>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={m.complete}
+                  onChange={(e) =>
+                    modify((d) => (d.match.complete = e.target.checked))
+                  }
+                />{" "}
+                I verified all teams and resolved conflicts
+              </label>
+              <button onClick={() => run(check)}>Preview</button>
               {preview && (
                 <>
                   <pre>{preview}</pre>
-                  <button
-                    onClick={() =>
-                      run(() => commit({ match: m, key, revision }))
-                    }
-                  >
+                  <button onClick={() => run(() => commit())}>
                     Confirm {JSON.parse(preview).status}
                   </button>
                 </>
               )}
-              {key && (
+              {draft.key && (
                 <button
                   onClick={() =>
-                    run(
-                      () =>
-                        confirm("Void this match?") &&
-                        commit({ match: m, key, revision, voided: true }),
-                    )
+                    run(() => confirm("Void match?") && commit(true))
                   }
                 >
                   Void
                 </button>
               )}
+              <button
+                onClick={() => confirm("Discard local draft?") && change(null)}
+              >
+                Discard draft
+              </button>
             </>
           )}
         </>

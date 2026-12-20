@@ -1,0 +1,234 @@
+import { useState } from "react";
+import { settings, templates, rosterPaste, type Config } from "./royale";
+export function Settings({
+  initial,
+  commit,
+}: {
+  initial: Config;
+  commit: (c: Config, create: boolean) => Promise<void>;
+}) {
+  const [c, set] = useState(initial),
+    [paste, write] = useState("");
+  function patch(values: Partial<Config>) {
+    set({ ...c, ...values });
+  }
+  function submit(create = false) {
+    try {
+      commit(settings.parse(c), create).catch((e) => alert(String(e)));
+    } catch (e) {
+      alert(String(e));
+    }
+  }
+  const fields = {
+    title: "Session",
+    date: "Date",
+    time: "Start with timezone (ISO or TBA)",
+    prizes: "Prize split",
+    map: "Map path (blank hides)",
+    games: "Games",
+    perElim: "Points per elimination",
+    winners: "Win slots",
+    consistency: "Points slots",
+  };
+  const ties = ["wins", "avgElims", "avgPlace", "elims"] as const;
+  return (
+    <details open={!initial.duos.length}>
+      <summary>Session settings & roster</summary>
+      <p>
+        Editable default · Duos Reload Cash Cup (Build). Templates replace
+        scoring only.
+      </p>
+      {templates.map((t, i) => (
+        <div key={t.label}>
+          <button
+            onClick={() => {
+              if (confirm("Replace current placement and elimination points?"))
+                patch(t.points as Partial<Config>);
+            }}
+          >
+            {t.label}
+          </button>{" "}
+          <a href={t.source}>
+            {t.window} · {t.date}
+          </a>
+        </div>
+      ))}
+      {Object.entries(fields).map(([k, label]) => (
+        <label key={k}>
+          {label}
+          <input
+            type={
+              ["games", "perElim", "winners", "consistency"].includes(k)
+                ? "number"
+                : "text"
+            }
+            value={c[k] ?? ""}
+            onChange={(e) =>
+              patch({
+                [k]:
+                  e.target.type === "number" ? +e.target.value : e.target.value,
+              })
+            }
+          />
+        </label>
+      ))}
+      <p>
+        <label>
+          Public markers
+          <input
+            type="checkbox"
+            checked={c.visible}
+            onChange={(e) => patch({ visible: e.target.checked })}
+          />
+        </label>
+        <label>
+          Repeat win passes down
+          <select
+            value={String(c.passDown)}
+            onChange={(e) =>
+              patch({
+                passDown:
+                  e.target.value === "null" ? null : e.target.value === "true",
+              })
+            }
+          >
+            <option value="null">TBA</option>
+            <option value="true">Yes</option>
+            <option value="false">No</option>
+          </select>
+        </label>
+      </p>
+      <label>
+        Cap enabled
+        <input
+          type="checkbox"
+          checked={c.cap !== null}
+          onChange={(e) => patch({ cap: e.target.checked ? 10 : null })}
+        />
+      </label>
+      {c.cap !== null && (
+        <label>
+          {c.cap} per match
+          <input
+            type="number"
+            value={c.cap}
+            onChange={(e) => patch({ cap: +e.target.value })}
+          />
+        </label>
+      )}{" "}
+      Extra eliminations count toward stats only.
+      <h3>Points by placement</h3>
+      <div className="places">
+        {c.placement.map((v, i) => (
+          <label key={i}>
+            #{i + 1}
+            <input
+              type="number"
+              value={v}
+              onChange={(e) =>
+                patch({
+                  placement: c.placement.map((n, j) =>
+                    j === i ? +e.target.value : n,
+                  ),
+                })
+              }
+            />
+          </label>
+        ))}
+      </div>
+      <button onClick={() => patch({ placement: [...c.placement, 0] })}>
+        Add place
+      </button>
+      <button onClick={() => patch({ placement: c.placement.slice(0, -1) })}>
+        Remove last
+      </button>
+      <h3>Tiebreak order</h3>
+      {ties.map((_, i) => (
+        <label key={i}>
+          {i + 1}
+          <select
+            value={c.ties[i] || ""}
+            onChange={(e) => {
+              const next = c.ties.filter((k) => k !== e.target.value);
+              if (e.target.value)
+                next.splice(i, 0, e.target.value as (typeof ties)[number]);
+              else next.splice(i, 1);
+              patch({ ties: next });
+            }}
+          >
+            <option value="">Off</option>
+            {ties.map((t) => (
+              <option key={t}>{t}</option>
+            ))}
+          </select>
+        </label>
+      ))}
+      <p>Average time alive unavailable. Review remaining ties manually.</p>
+      <h3>Roster</h3>
+      <textarea
+        placeholder="Paste spreadsheet columns: Name 1, Name 2, optional Epic ID 1, Epic ID 2"
+        value={paste}
+        onChange={(e) => write(e.target.value)}
+      />
+      <button
+        onClick={() => {
+          try {
+            patch({ duos: [...c.duos, ...rosterPaste(paste)] });
+            write("");
+          } catch (e) {
+            alert(String(e));
+          }
+        }}
+      >
+        Append pasted rows
+      </button>
+      {c.duos.map((d, i) => (
+        <div key={d.key} className="roster">
+          {d.players.map((p, j) => (
+            <label key={j}>
+              Duo {i + 1} · Player {j + 1}
+              {["name", "id"].map((k) => (
+                <input
+                  key={k}
+                  placeholder={k}
+                  value={p[k] || ""}
+                  onChange={(e) => {
+                    const duos = structuredClone(c.duos);
+                    duos[i].players[j][k] =
+                      e.target.value || (k === "id" ? null : "");
+                    patch({ duos });
+                  }}
+                />
+              ))}
+            </label>
+          ))}
+          <button
+            onClick={() => patch({ duos: c.duos.filter((a) => a !== d) })}
+          >
+            Remove
+          </button>
+        </div>
+      ))}
+      <button
+        onClick={() =>
+          patch({
+            duos: [
+              ...c.duos,
+              {
+                key: crypto.randomUUID(),
+                players: [
+                  { name: "", id: null },
+                  { name: "", id: null },
+                ],
+              },
+            ],
+          })
+        }
+      >
+        Add duo
+      </button>
+      <button onClick={() => submit()}>Save session</button>
+      <button onClick={() => submit(true)}>Create as new session</button>
+    </details>
+  );
+}

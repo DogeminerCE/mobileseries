@@ -14,6 +14,10 @@ if (demo)
     mockUserToken: { sub: "demo", royale_admin: true },
   });
 export function login() {
+  if (/Instagram|Discord|FBAN|FBAV/i.test(navigator.userAgent)) {
+    alert("Open this page in Safari or Chrome before signing in with Epic.");
+    return;
+  }
   const state = crypto.randomUUID();
   sessionStorage.setItem("epic-state", state);
   location.href =
@@ -33,7 +37,9 @@ if (!demo && location.pathname === "/drop-map" && query.has("code")) {
     !query.get("state") ||
     query.get("state") !== sessionStorage.getItem("epic-state")
   )
-    alert("Sign-in expired");
+    alert(
+      "Sign-in expired. Open this page in Safari or Chrome outside Discord or Instagram and try again.",
+    );
   else {
     sessionStorage.removeItem("epic-state");
     fetch("/api/epic-auth", {
@@ -46,6 +52,10 @@ if (!demo && location.pathname === "/drop-map" && query.has("code")) {
     })
       .then((r) => r.json())
       .then((r) => signInWithCustomToken(auth, r.token))
-      .catch(() => alert("Epic sign-in failed"));
+      .catch(() =>
+        alert(
+          "Epic sign-in failed. Open this page in Safari or Chrome outside Discord or Instagram and retry.",
+        ),
+      );
   }
 }

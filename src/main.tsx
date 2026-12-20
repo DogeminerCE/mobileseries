@@ -8,7 +8,7 @@ import {
   setDoc,
   deleteDoc,
 } from "firebase/firestore";
-import { Crosshair, Trophy, Search, ChevronDown, Shield } from "lucide-react";
+import { Search } from "lucide-react";
 import { db, auth, demo, login } from "./client";
 import { defaults, standings, type Config } from "./royale";
 import type { Public } from "./store";
@@ -25,6 +25,7 @@ function Drops({
   own: string;
   admin: boolean;
 }) {
+  const [cursor, move] = useState({ x: 50, y: 50 });
   const [team, choose] = useState(own || c.duos[0]?.key),
     [spots, set] = useState<any[]>([]);
   useEffect(() => {
@@ -70,6 +71,37 @@ function Drops({
       )}
       <div
         className="island"
+        tabIndex={0}
+        role="button"
+        aria-label="Use arrows to position and Enter to save"
+        onKeyDown={(e) => {
+          if (!team || !(admin || own)) return;
+          if (e.key === "Enter")
+            setDoc(doc(db, "sessions", sid, "drops", team), cursor);
+          if (e.key.startsWith("Arrow")) {
+            e.preventDefault();
+            move({
+              x: Math.max(
+                0,
+                Math.min(
+                  100,
+                  cursor.x +
+                    Number(e.key === "ArrowRight") -
+                    Number(e.key === "ArrowLeft"),
+                ),
+              ),
+              y: Math.max(
+                0,
+                Math.min(
+                  100,
+                  cursor.y +
+                    Number(e.key === "ArrowDown") -
+                    Number(e.key === "ArrowUp"),
+                ),
+              ),
+            });
+          }
+        }}
         onClick={(e) => {
           if (!team || !(admin || own)) return;
           const b = e.currentTarget.getBoundingClientRect();
@@ -79,6 +111,12 @@ function Drops({
           }).catch(() => alert("Unable to save marker"));
         }}
       >
+        <b
+          className="cursor"
+          style={{ left: cursor.x + "%", top: cursor.y + "%" }}
+        >
+          +
+        </b>
         <img src={c.map} alt="Tournament island" />
         {spots.map((s) => (
           <b key={s.key} style={{ left: s.x + "%", top: s.y + "%" }}>
@@ -109,7 +147,7 @@ function App() {
     [search, filter] = useState(""),
     [open, expand] = useState(""),
     [user, identify] = useState({
-      uid: demo ? "demo" : "",
+      uid: demo ? "a".repeat(32) : "",
       name: demo ? "Demo admin" : "",
       admin: demo,
     }),
@@ -147,203 +185,313 @@ function App() {
     { config: c, games } = data;
   const rows = standings(c, games),
     own = c.duos.find((d) => d.players.some((p) => p.id === user.uid))?.key;
+  const [panel, setPanel] = useState(""),
+    [visited, visit] = useState(tab === "Map");
+  const selected =
+    rows.find(
+      (r) =>
+        r.key === open &&
+        r.players.some((p) =>
+          p.name.toLowerCase().includes(search.trim().toLowerCase()),
+        ),
+    ) ??
+    rows.find((r) =>
+      r.players.some((p) =>
+        p.name.toLowerCase().includes(search.trim().toLowerCase()),
+      ),
+    );
   const line = rows.reduce(
-    (last, r, i) => (r.qual === "Points" ? i : last),
+    (n, r, i) => (["Points", "Tie"].includes(r.qual) ? i : n),
     -1,
+  );
+  const visible = rows.filter((r) =>
+    r.players.some((p) =>
+      p.name.toLowerCase().includes(search.trim().toLowerCase()),
+    ),
+  );
+  const date = (v: string) =>
+    new Date(v + "T12:00:00").toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+    });
+  const time = Number.isFinite(Date.parse(c.time))
+    ? new Date(c.time).toLocaleString(undefined, {
+        dateStyle: "medium",
+        timeStyle: "long",
+      })
+    : new Date(c.date + "T12:00:00").toLocaleDateString() +
+      " · " +
+      (c.time === "TBA" ? "Start time TBA" : c.time);
+  function row(r: typeof selected, pin = false) {
+    return (
+      <button
+        className={
+          "row grid " + (selected === r ? "selected " : "") + (pin ? "pin" : "")
+        }
+        onClick={() => {
+          if (pin) filter("");
+          expand(r.key);
+          if (matchMedia("(max-width:760px)").matches) setPanel("Duo stats");
+        }}
+      >
+        <b>#{r.rank}</b>
+        <div>
+          {r.players.map((p, i) => (
+            <span key={i}>{p.name}</span>
+          ))}{" "}
+          <em>
+            {pin ? (r.qual ? "You · " : "You") : ""}
+            {r.qual}
+            {r.tied && r.qual !== "Tie"
+              ? r.qual || pin
+                ? " · tied"
+                : "Tied"
+              : ""}
+          </em>
+        </div>
+        <b>{r.points}</b>
+        <b>{r.history.length}</b>
+        <b>{r.wins}</b>
+        <b>{r.elims}</b>
+      </button>
+    );
+  }
+  const stats = selected && (
+    <>
+      <div className="pts">{selected.points} PTS</div>
+      {Object.entries({
+        Matches: selected.history.length,
+        Wins: selected.wins,
+        "Top 5s": selected.history.filter((h) => h.place <= 5).length,
+        "Top 10s": selected.history.filter((h) => h.place <= 10).length,
+        "Total Elims": selected.elims,
+        "Avg. Elims": selected.avgElims.toFixed(1),
+        "Avg. Placement": selected.avgPlace.toFixed(1),
+      }).map(([k, v]) => (
+        <p key={k}>
+          {k}
+          <b>{v}</b>
+        </p>
+      ))}
+      {selected.tied && <small>Tied · organizer decision pending</small>}
+    </>
   );
   return (
     <main>
       <header>
-        <a href="/">
-          ◢ MOBILE <em>SERIES</em>
-        </a>
+        <a href="/">mobileseries.xyz</a>
+        <span>Community tournament</span>
         {demo && <small>DEMO</small>}
         <button onClick={() => (user.uid ? signOut(auth) : login())}>
-          {user.uid ? user.name + " · Exit" : "Epic sign in"}
+          {user.uid ? user.name : "Epic sign in"}
         </button>
       </header>
       <article>
-        <small>EUROPE　 /　 TOUCH ONLY　 /　 RELOAD DUOS • BUILD</small>
-        <h1>Mobile Royale</h1>
-        <strong>
-          $800 <span>Prize pool</span>
-        </strong>
-        　 Dec 27 — Jan 3
+        <div>
+          {time}
+          <h1>Mobile Royale</h1>
+          <strong>RELOAD</strong> Duos · Build · Touch only
+        </div>
+        <div>
+          Europe
+          <br />
+          <b>$800 prize pool</b>
+        </div>
       </article>
       <nav>
         {Object.entries(sessions).map(([id, d]) => (
           <button
-            className={id === sid ? "active" : ""}
+            className={sid === id && tab === "Standings" ? "active" : ""}
             key={id}
             onClick={() => {
               select(id);
-              filter("");
+              view("Standings");
               expand("");
+              filter("");
             }}
           >
-            {d.config.title}
-            <small>{d.config.date}</small>
+            {d.config.title} <small>{date(d.config.date)}</small>
           </button>
         ))}
+        {user.admin && <button onClick={() => view("Admin")}>Admin</button>}
       </nav>
-      <div className="bar">
-        {[
-          ["Standings", Trophy],
-          ["Map", Crosshair],
-          ...(user.admin ? [["Admin", Shield]] : []),
-        ].map(([name, Icon]: any) => (
-          <button
-            key={name}
-            className={tab === name ? "current" : ""}
-            onClick={() => view(name)}
-          >
-            <Icon size={16} />
-            {name}
-          </button>
-        ))}
-      </div>
       {error}
-      {tab === "Admin" && user.admin ? (
+      {tab === "Admin" && user.admin && (
         <Admin
           key={sid}
           sid={sid}
-          select={select}
           data={data}
           actor={user.uid}
+          select={select}
         />
-      ) : tab === "Map" ? (
-        <Drops
-          key={[sid, own, user.admin, c.map, c.visible].join()}
-          sid={sid}
-          c={c}
-          own={own}
-          admin={user.admin}
-        />
-      ) : (
-        <>
-          <div className="tools">
-            <div>
-              <h2>Leaderboard</h2>
-              <span>
-                {
-                  Object.values(games).filter((g) => g.status === "published")
-                    .length
-                }{" "}
-                / {c.games} games ·{" "}
-                {data.updated
-                  ? "Updated " + data.updated.toDate().toLocaleTimeString()
-                  : "Awaiting results"}
-              </span>
-            </div>
-            <label>
-              <Search size={16} />
+      )}
+      {visited && (
+        <div hidden={tab !== "Map"}>
+          <Drops
+            key={[sid, own, user.admin, c.map, c.visible].join()}
+            sid={sid}
+            c={c}
+            own={own}
+            admin={user.admin}
+          />
+        </div>
+      )}
+      {tab === "Standings" && (
+        <div className="board">
+          <div className="table">
+            <label className="search">
               <input
-                placeholder="Find a player"
+                placeholder="Player search"
                 value={search}
                 onChange={(e) => filter(e.target.value)}
               />
+              <Search />
             </label>
-          </div>
-          <details>
-            <summary>
-              {c.winners
-                ? c.winners + " game winners + " + c.consistency + " on points"
-                : "Grand final"}{" "}
-              · Session rules
-            </summary>
-            <p>
-              Start {c.time} · Prize split {c.prizes} · Repeat win passes down{" "}
-              {c.passDown === null ? "TBA" : c.passDown ? "Yes" : "No"}
-            </p>
-            <p>
-              {c.perElim === null
-                ? "Scoring TBA"
-                : "Points by place " +
-                  c.placement.join(", ") +
-                  " · " +
-                  c.perElim +
-                  " per elimination · Cap " +
-                  (c.cap ?? "none") +
-                  " · Ties " +
-                  (c.ties.join(", ") || "TBA")}
-            </p>
-          </details>
-          <div className="grid labels">
-            <b>#</b>
-            <b>Duo</b>
-            <b>Pts</b>
-            <b>VR</b>
-            <b>GP</b>
-            <b>Elims</b>
-            <b>Avg #</b>
-            <b>Avg K</b>
-          </div>
-          {rows.map(
-            (r, i) =>
-              r.players.some((p) =>
-                p.name.toLowerCase().includes(search.trim().toLowerCase()),
-              ) && (
+            <div className="grid labels">
+              <b>Rank</b>
+              <b>Duo</b>
+              <b>Points</b>
+              <b>Matches</b>
+              <b>Wins</b>
+              <b>Elims</b>
+            </div>
+            <div className="scroll">
+              {visible.map((r) => (
                 <div key={r.key}>
-                  <button
-                    className={"grid row " + (own === r.key ? "mine" : "")}
-                    onClick={() => expand(open === r.key ? "" : r.key)}
-                    aria-expanded={open === r.key}
-                  >
-                    <b>{i + 1}</b>
-                    <div>
-                      {r.players.map((p, j) => (
-                        <strong key={j}>{p.name}</strong>
-                      ))}{" "}
-                      {r.qual && <em>{r.qual}</em>}
-                    </div>
-                    <b>{r.points}</b>
-                    <b>{r.wins}</b>
-                    <b>{r.history.length}</b>
-                    <b>{r.elims}</b>
-                    <b>{r.avgPlace.toFixed(1)}</b>
-                    <b>{r.avgElims.toFixed(1)}</b>
-                    <ChevronDown size={14} />
-                  </button>
-                  {open === r.key && (
-                    <section>
-                      {r.history.map((h) => (
-                        <p key={h.game}>
-                          Game {h.game}　 #{h.place}　 {h.elims} elims　{" "}
-                          <em>+{h.points} pts</em>
-                        </p>
-                      ))}
-                    </section>
-                  )}
-                  {!search && i === line && (
-                    <div className="cut">
-                      Provisional points cutoff · wins qualify separately
-                    </div>
+                  {row(r)}
+                  {!search && r === rows[line] && (
+                    <div className="cut">Provisional points cutoff</div>
                   )}
                 </div>
-              ),
+              ))}
+              {!visible.length && (
+                <section>
+                  {rows.length
+                    ? "No matching players"
+                    : "No games published yet. Standings update automatically."}
+                </section>
+              )}
+            </div>
+            {rows
+              .filter((r) => r.key === own)
+              .map((r) => (
+                <div className="pinned" key={r.key}>
+                  {row(r, true)}
+                </div>
+              ))}
+          </div>
+          <aside>
+            <small>
+              Last updated {data.updated?.toDate().toLocaleTimeString() ?? "—"}{" "}
+              ·{" "}
+              {
+                Object.values(games).filter((g) => g.status === "published")
+                  .length
+              }{" "}
+              / {c.games} games
+            </small>
+            {stats}
+          </aside>
+        </div>
+      )}
+      <div className="actions">
+        <button onClick={() => setPanel("Qualification Rules")}>
+          Qualification Rules
+        </button>
+        <button disabled={!selected} onClick={() => setPanel("Match History")}>
+          Match History
+        </button>
+        <button
+          onClick={() => {
+            visit(true);
+            view(tab === "Map" ? "Standings" : "Map");
+          }}
+        >
+          {tab === "Map" ? "Leaderboard" : "Drop Map"}
+        </button>
+      </div>
+      {panel && (
+        <dialog
+          ref={(el) => {
+            if (el && !el.open) el.showModal();
+          }}
+          onClose={() => setPanel("")}
+        >
+          <button style={{ float: "right" }} onClick={() => setPanel("")}>
+            Close
+          </button>
+          <h2>{panel}</h2>
+          {panel === "Qualification Rules" ? (
+            <>
+              <p>
+                {c.games} matches ·{" "}
+                {c.winners || c.consistency
+                  ? c.winners +
+                    " game winners + " +
+                    c.consistency +
+                    " consistency qualifiers. Repeat-win pass-down " +
+                    (c.passDown === null ? "TBA" : c.passDown ? "on" : "off")
+                  : "Final"}{" "}
+                · Prize split {c.prizes}
+              </p>
+              <p>
+                {c.perElim} points per elimination ·{" "}
+                {c.cap === null
+                  ? "No cap"
+                  : "Cap " +
+                    c.cap +
+                    " per match. Extra eliminations count toward stats only."}
+              </p>
+              <p>
+                Tiebreaks:{" "}
+                {c.ties
+                  .map(
+                    (k) =>
+                      ({
+                        wins: "wins",
+                        avgElims: "average eliminations",
+                        avgPlace: "average placement",
+                        elims: "eliminations",
+                      })[k],
+                  )
+                  .join(" → ")}
+                . Time alive unavailable. Remaining ties require organizer
+                review.
+              </p>
+              <div className="places">
+                {c.placement.map((v, i) => (
+                  <b key={i}>
+                    #{i + 1} · {v} pts
+                  </b>
+                ))}
+              </div>
+            </>
+          ) : (
+            selected && (
+              <>
+                <h3>{selected.players.map((p) => p.name).join(" + ")}</h3>
+                {panel === "Duo stats" ? (
+                  <>
+                    {stats}
+                    <button onClick={() => setPanel("Match History")}>
+                      Match History
+                    </button>
+                  </>
+                ) : (
+                  selected.history.map((h) => (
+                    <p key={h.game}>
+                      Game {h.game} · #{h.place} · {h.elims} elims · {h.points}{" "}
+                      pts
+                    </p>
+                  ))
+                )}
+              </>
+            )
           )}
-          {!rows.length ||
-          !rows.some((r) =>
-            r.players.some((p) =>
-              p.name.toLowerCase().includes(search.trim().toLowerCase()),
-            ),
-          ) ? (
-            <section className="empty">
-              <Trophy />
-              <h2>
-                {rows.length
-                  ? "No matching players"
-                  : c.perElim === null
-                    ? "Scoring pending"
-                    : "No games published"}
-              </h2>
-              Standings update automatically.
-            </section>
-          ) : null}
-        </>
+        </dialog>
       )}
       <footer>
-        Community event. Not run or endorsed by Epic Games.　
+        Community tournament. Not run or endorsed by Epic Games.{" "}
         <a href="/pp">Privacy</a>
       </footer>
     </main>
