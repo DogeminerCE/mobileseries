@@ -1,42 +1,24 @@
 rules_version = '2';
 service cloud.firestore {
-  match /databases/{database}/documents {
-    function isAdmin() {
-      return request.auth != null
-        && (
-          request.auth.token.get('epic_display_name', '').lower() == 'babylion122'
-          || request.auth.token.get('epic_display_name', '').lower() == 'blitzʼd babylion'
-          || request.auth.token.get('epic_display_name', '').lower() == "blitz'd babylion"
-          || request.auth.token.get('name', '').lower() == 'babylion122'
-          || request.auth.token.get('name', '').lower() == 'blitzʼd babylion'
-          || request.auth.token.get('name', '').lower() == "blitz'd babylion"
-          || request.auth.token.get('email', '').lower() == 'babylionbiz@gmail.com'
-        );
-    }
-    function canMark(data) {
-      return isAdmin() || (
-        data.playerName == request.auth.token.get('epic_display_name', '')
-        && (data.region + '|' + data.mapSession) in request.auth.token.get('group_maps', [])
-      );
-    }
-    function validSpot(data) {
-      return (data.epicAccountId == request.auth.uid || isAdmin())
-        && data.playerName is string && data.region is string && data.mapSession is string
-        && data.x is number && data.y is number
-        && data.x >= 0 && data.x <= 100 && data.y >= 0 && data.y <= 100
-        && data.color is string && data.path is list && data.path.size() >= 3;
-    }
-    match /dropSpots/{spotId} {
-      allow read: if true;
-      allow create: if request.auth != null && validSpot(request.resource.data) && canMark(request.resource.data);
-      allow update: if request.auth != null
-        && (resource.data.epicAccountId == request.auth.uid || isAdmin())
-        && validSpot(request.resource.data) && canMark(request.resource.data);
-      allow delete: if request.auth != null
-        && (resource.data.epicAccountId == request.auth.uid || isAdmin());
-    }
-    match /{document=**} {
-      allow read, write: if false;
-    }
+ match /databases/{database}/documents {
+  function admin() { return request.auth != null && request.auth.token.get('royale_admin',false)==true; }
+  match /sessions/{sid} {
+   allow read: if true;
+   allow write: if admin();
+   match /private/{id} { allow read,write: if admin(); }
+   match /audit/{id} { allow read,create: if admin(); }
+   match /drops/{team} {
+    function session(){return get(/databases/$(database)/documents/sessions/$(sid)).data;}
+    function member(){return request.auth!=null && session().members.get(request.auth.uid,'')==team;}
+    function enabled(){return session().map!='';}
+    allow read: if enabled() && (session().visible || admin() || member());
+    allow delete: if enabled() && (admin() || member());
+    allow create,update: if enabled() && (admin() || member())
+     && request.resource.data.keys().hasOnly(['x','y'])
+     && request.resource.data.x is number && request.resource.data.y is number
+     && request.resource.data.x>=0 && request.resource.data.x<=100
+     && request.resource.data.y>=0 && request.resource.data.y<=100;
+   }
   }
+ }
 }

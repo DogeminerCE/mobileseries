@@ -1,29 +1,31 @@
-# Mobile Series
+# Mobile Series • Mobile Royale
 
-`npm ci` then `npm run dev` starts the site at http://localhost:3000.
-`npm test`, `npm run lint`, and `npm run build` validate the maintained app and scripts.
-Epic sign-in requires `EPIC_CLIENT_ID`, `EPIC_CLIENT_SECRET`, and `FIREBASE_SERVICE_ACCOUNT` in the server environment (or local `.env`). Existing production values can be reused.
+The React/Vite site serves community standings at / and /mobile-royale, the Epic OAuth callback and landing map at /drop-map, and privacy disclosures at /pp. The old earnings aggregate, group seeding, countdown and scheduled redeploy are retired. Old dropSpots data stays in Firestore, inaccessible under these rules. No migration is required.
 
-## Group Stage
+## Rollout
 
-`src/data/group-stage.json` contains Epic's official two-group roster per region and the top 12 from the completed September 6, 2026 LCQ **Round 2**. Previous inferred qualifier roll-downs do not grant map access. LCQ identity uses Epic account IDs, including after display-name changes. Official seeding is name-based because Epic's page does not publish account IDs. Unicode is preserved; only whitespace and two known encoding errors in Epic's page are normalized.
+1. Keep EPIC_CLIENT_ID, EPIC_CLIENT_SECRET and FIREBASE_SERVICE_ACCOUNT on the Vercel server. Keep the registered https://mobileseries.xyz/drop-map redirect. Set EPIC_ADMIN_IDS to the owner's actual 32-character Epic account ID (the existing Epic login's Firebase UID). Separate additional IDs with commas. Never use a display name or email. Set ROYALE_INGEST_TOKEN to an independent high-entropy random secret shared only with the replay submitter. Review /pp, especially public IDs, retention, deletion timing and contact details.
+2. Release the epic-auth function with the allowlist first. Sign out and back in via Epic and confirm the owner's Firebase ID token contains royale_admin true before replacing rules. Removing an ID requires revoking existing sessions and allowing existing tokens to expire. Do not deploy the rules with an unverified owner claim.
+3. Deploy firestore.rules for the intended project, then release the frontend and ingest function. Confirm admin access. Initialize q1, q2 and final using Save session on each tab. Initially no results, map or scoring are configured. Select a points template and edit the JSON before saving. Use unique stable duo keys. Editing a key's roster reassigns the existing history for that key. Correct affected matches separately. Map accepts a root-relative local webp, jpg or png path. Empty hides the island. Visible false restricts markers to teammates and admins. Do not deploy confidential island assets in public before announcement.
+4. Confirm start times, prize division, ties, repeat-win policy, placements and elimination values. A null passDown leaves extra slots pending. True awards repeated-win vacancies on points. Qualification is per session. Resolve cutoff ties and validate cross-session eligibility before importing the final roster.
 
-Run `npm run sync:groups` to refresh the roster. The scheduled workflow also runs it. Failed or incomplete responses retain the last verified data; Epic sometimes returns HTTP 403 to automation, in which case update the official groups in the snapshot from https://www.fortnite.com/competitive/mobile-series-groups-seeding and redeploy. Do not guess identities for duplicate names. The September 7 snapshot lists RXB zigtra in both NA-West groups; existing unassigned marks for that name are not automatically assigned to either one.
+## Replay submission
 
-Maps are `Group Stage 1`, `Group Stage 2`, and `Group Stage LCQ`. Updating a player's official assignment automatically routes pending LCQ marks to that group. A saved destination mark wins over historical marks; otherwise the newest matching mark is used. Renamed LCQ accounts are deduplicated by their roster identity. Unqualified marks remain archived and are excluded from group maps.
+POST /api/ingest?session=q1 with application/json, Authorization Bearer followed by the token, and a v1 body up to 256 KiB. Require a match ID or SHA-256. The optional Idempotency-Key header is informational. Session transactions deduplicate by payload IDs and hashes. A successful response includes action and a stable review key. Duplicates return 409. Incomplete, excessive, ambiguous, non-contiguous and unmatched games stay in review. Further recordings with the same match ID merge into an open review without publishing. Missing IDs cannot be correlated across different hashes. Audit documents retain original uploads. Session documents expose the roster, match identifiers, statuses and published scores. Raw player stats, warnings and conflicts are admin-only.
 
-`npm run migrate:drops` previews the live Firestore migration. Add `-- --apply` to copy eligible marks into their destination maps while retaining the original records for the old site. It saves a local backup and preserves shapes, account ownership and timestamps. Authenticate with Firebase CLI and run `firebase projects:list` first, or supply `GOOGLE_OAUTH_ACCESS_TOKEN`. Repeating the migration skips already-migrated player maps.
+Use the review grid in player order. Tab advances between placement and elimination cells. Remove stale rows, assign missing players, confirm completeness, preview, then publish. Void retains history. If a concurrent write invalidates your draft, copy edits before reloading.
 
-On September 7, 2026, 152 destination documents were created from 1,175 original records. These resolve to 132 distinct player/region maps after deduplicating historical LCQ names. The original records were preserved. A verification run reported zero pending moves.
+## Scoring sources
 
-## Release
+[Osirion EU tournament feed](https://fnapi.osirion.gg/v1/tournaments?includeHistoricData=true&region=EU), checked 2026-12-20. Read main scoreLocations scoringRules. Sum applicable placement thresholds. Templates copy point values only so event game counts, tiebreaks and advancement remain independently editable.
 
-Deploy the website and `api/epic-auth.ts` together through the existing Vercel deployment. Then run:
+- S44_ReloadDuosCashCup_Event1Round1_EU gives 2 per elimination through 10. Only R1 was available. Build Cash Cup finals remain incomplete. [Epic rules](https://www.fortnite.com/competitive/rules-guidelines/rules-library/fortnite-duos-reload-cash-cups-fortnite-infinite-season-1-official-rules?region=NAC) defer points to the game.
+- S41_ReloadEliteSeries4Final_EU gives 3 per elimination.
+- S44_FNCSReloadQualifier1_Final_EU gives 5 per elimination.
+- S44_ReloadZBDuosCashCup_Event1Round2_EU gives 3 per elimination in Zero Build.
+- Those four windows give 60, 50, 45, 40, 35, 30, 27, 24, 21, 18, 15, 12, 9, 6 and 3 points for first through fifteenth.
+- S39_ReloadCashVictoryCup_Event1Round2_EU gives 100 per win only.
 
-```sh
-npx firebase-tools deploy --only firestore:rules --project mobileseriesxyz
-```
+## Isolated development
 
-The rules use the `group_maps` claim issued by the updated sign-in endpoint. Deploying them before that endpoint would prevent existing users from placing marks. Players signed in before this release, or before a later group reassignment, should sign out and back in to refresh access. The website, updated sign-in endpoint, and Firebase rules were released on September 7, 2026. The live endpoint passed its request-validation check after correcting Node ESM imports.
-
-The countdown ends at the end of October 25, 2026 in UTC (`2026-10-26T00:00:00Z`). This treats the supplied end date as inclusive; adjust `SERIES_END` when an exact final-match time is available.
+Use npm ci, npm run lint and npm test. Start a local Firestore emulator for demo-royale at 127.0.0.1 port 8187 with firestore.rules. Run ROY_RULES=new npm test to include emulator tests. Use ROY_ENV_DIR pointing at an empty directory and VITE_ROY_DEMO=1 with npm run dev for mock admin access. This dev flag targets only that emulator. Without it the client uses the existing live Firebase configuration. Use ROY_ENV_DIR pointing at an empty directory for npm run build. The demo ships no fabricated standings.

@@ -1,18 +1,1 @@
-{
-  "buildCommand": "npm run build",
-  "outputDirectory": "dist",
-  "framework": "vite",
-  "installCommand": "npm install",
-  "headers": [
-    {
-      "source": "/leaderboard.json",
-      "headers": [
-        { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" },
-        { "key": "Pragma", "value": "no-cache" }
-      ]
-    }
-  ],
-  "rewrites": [
-    { "source": "/((?!api|leaderboard\\.json|venture-blitz-map|creator-assets).*)", "destination": "/index.html" }
-  ]
-}
+{"rewrites":[{"source":"/(drop-map|pp|mobile-royale)","destination":"/index.html"}]}
