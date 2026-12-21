@@ -42,7 +42,20 @@ export const contract = z.strictObject({
 export type Match = z.infer<typeof contract>;
 const duo = z.strictObject({
   key: z.string().regex(/^[a-zA-Z0-9-]{1,40}$/),
-  players: z.array(z.strictObject({ name: str, id })).length(2),
+  players: z
+    .array(
+      z.strictObject({
+        name: str,
+        id,
+        country: z
+          .string()
+          .trim()
+          .regex(/^[a-z]{2}$/i)
+          .toUpperCase()
+          .optional(),
+      }),
+    )
+    .length(2),
 });
 export const settings = z
   .strictObject({
@@ -419,14 +432,14 @@ export function rosterPaste(text: string) {
     .split(/\r?\n/)
     .filter(Boolean)
     .map((line) => {
-      const [a, b, x, y] = line.split("\t").map((v) => v.trim());
+      const [a, b, x, y, ca, cb] = line.split("\t").map((v) => v.trim());
       if (!a || !b)
         throw Error("Each row needs two tab-separated player names.");
       return {
         key: crypto.randomUUID(),
         players: [
-          { name: a, id: x || null },
-          { name: b, id: y || null },
+          { name: a, id: x || null, ...(ca && { country: ca }) },
+          { name: b, id: y || null, ...(cb && { country: cb }) },
         ],
       };
     });

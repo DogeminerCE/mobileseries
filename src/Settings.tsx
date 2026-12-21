@@ -219,7 +219,7 @@ export function Settings({
       <p>Average time alive unavailable. Review remaining ties manually.</p>
       <h3>Roster</h3>
       <textarea
-        placeholder="Paste spreadsheet columns: Name 1, Name 2, optional Epic ID 1, Epic ID 2"
+        placeholder="Paste spreadsheet columns: Name 1, Name 2, optional Epic ID 1, Epic ID 2, country 1, country 2"
         value={paste}
         onChange={(e) => write(e.target.value)}
       />
@@ -240,15 +240,18 @@ export function Settings({
           {d.players.map((p, j) => (
             <label key={j}>
               Duo {i + 1} · Player {j + 1}
-              {["name", "id"].map((k) => (
+              {["name", "id", "country"].map((k) => (
                 <input
                   key={k}
-                  placeholder={k}
+                  placeholder={k === "country" ? "Country (2 letters)" : k}
                   value={p[k] || ""}
                   onChange={(e) => {
                     const duos = structuredClone(c.duos);
-                    duos[i].players[j][k] =
-                      e.target.value || (k === "id" ? null : "");
+                    if (k === "country" && !e.target.value)
+                      delete duos[i].players[j].country;
+                    else
+                      duos[i].players[j][k] =
+                        e.target.value || (k === "id" ? null : "");
                     patch({ duos });
                   }}
                 />

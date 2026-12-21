@@ -8,3 +8,5 @@ coverage/
 !.env.example
 CONTEXT.txt  
 .royale-runtime/
+/public/fonts/HeadingNow*
+/public/fonts/*Trial*

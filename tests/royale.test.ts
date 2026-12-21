@@ -299,3 +299,13 @@ test("missing session returns non-retryable JSON", () => {
   assert.equal(res.code, 404);
   assert.deepEqual(res.body, { error: "Session has not been set up" });
 });
+test("optional roster countries survive config validation and paste", () => {
+  assert.equal(settings.parse(c).duos[0].players[0].country, undefined);
+  const duos = rosterPaste("A\tB\t\t\tgb\tJP");
+  assert.deepEqual(
+    settings.parse({ ...c, duos }).duos[0].players.map((p) => p.country),
+    ["GB", "JP"],
+  );
+  duos[0].players[0].country = "USA";
+  assert.throws(() => settings.parse({ ...c, duos }));
+});

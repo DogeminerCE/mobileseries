@@ -25,8 +25,18 @@ const dir = process.env.ROY_SCREENSHOTS || ".royale-runtime";
     });
 
     async function shots(name) {
-      for (const width of [390, 1440]) {
-        await p.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
+      for (const width of [390, 844, 2000, 1440]) {
+        await p.setViewportSize({
+          width,
+          height:
+            width === 390
+              ? 844
+              : width === 844
+                ? 390
+                : width === 2000
+                  ? 1397
+                  : 1000,
+        });
         await p.waitForTimeout(200);
         console.log(
           name,
@@ -53,7 +63,7 @@ const dir = process.env.ROY_SCREENSHOTS || ".royale-runtime";
           });
         await p.screenshot({
           path: dir + "/" + name + width + ".png",
-          fullPage: true,
+          fullPage: !(await p.locator("dialog[open]").count()),
         });
       }
     }
@@ -74,7 +84,13 @@ const dir = process.env.ROY_SCREENSHOTS || ".royale-runtime";
       const duos = Array.from({ length: 20 }, (_, i) => ({
         key: "d" + i,
         players: ["Nova", "Echo"].map((name) => ({
-          name: name + " " + (i + 1),
+          name:
+            i === 6
+              ? "長い名前のプレイヤー✧" + name
+              : i === 9
+                ? "VeryLongTournamentPlayerName" + name
+                : name + " " + (i + 1),
+          ...(i === 1 ? { country: name === "Nova" ? "GB" : "JP" } : {}),
           id: i === 12 && name === "Nova" ? "a".repeat(32) : null,
         })),
       }));
@@ -88,14 +104,14 @@ const dir = process.env.ROY_SCREENSHOTS || ".royale-runtime";
           ties: defaults[0].ties,
         },
       });
-      window.otherSave = () =>
+      window.otherSave = (prizes = "Pending") =>
         save(db, "q1", "demo", {
           config: {
             ...defaults[0],
             duos,
             visible: true,
             map: "/venture-blitz-map.webp",
-            prizes: "Pending",
+            prizes,
           },
         });
       window.submit = () =>
@@ -128,6 +144,58 @@ const dir = process.env.ROY_SCREENSHOTS || ".royale-runtime";
     await p.getByText("Nova 1", { exact: true }).waitFor();
     console.log("live update", await p.locator(".row").count());
     await shots("standings");
+    await p.setViewportSize({ width: 2000, height: 1397 });
+    console.log(
+      "geometry",
+      await p.evaluate(() =>
+        Object.fromEntries(
+          [
+            "h1",
+            ".search",
+            ".labels",
+            ".scroll .row",
+            ".scroll>div:nth-child(2) .row",
+            "aside",
+            ".pts",
+            ".pinned",
+            ".actions",
+          ].map((selector) => {
+            const { x, y, width, height } = document
+              .querySelector(selector)
+              .getBoundingClientRect();
+            return [selector, [x, y, width, height].map(Math.round)];
+          }),
+        ),
+      ),
+    );
+    await p.setViewportSize({ width: 1440, height: 1000 });
+    await p.locator(".scroll .row").nth(2).click();
+    const points = await p.locator("aside .pts").textContent();
+    await p
+      .locator(".scroll")
+      .evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await p.waitForTimeout(300);
+    await p.evaluate(() => window.otherSave());
+    await p.waitForTimeout(400);
+    if (
+      !(await p.locator(".scroll").evaluate((el) => el.scrollTop > 0)) ||
+      (await p.locator("aside .pts").textContent()) !== points
+    )
+      throw Error("Lost selection or scroll");
+    await p.getByPlaceholder("Player search").fill("Nova 12");
+    if ((await p.locator(".scroll .row").count()) !== 1)
+      throw Error("Search failed");
+    await shots("search");
+    await p.getByPlaceholder("Player search").fill("");
+    await p.getByRole("switch").click();
+    await shots("qualified");
+    await p.getByRole("switch").click();
+    for (const title of ["Profile", "Qualification Rules"]) {
+      await p.getByText(title, { exact: true }).click();
+      await shots(title === "Profile" ? "profile" : "rules");
+      await p.getByRole("button", { name: "Back", exact: true }).click();
+      await p.locator("dialog").waitFor({ state: "detached" });
+    }
     await p.context().setOffline(true);
     await p.getByText(/Offline · reconnecting/).waitFor();
     await p.locator(".pin").waitFor();
@@ -144,12 +212,22 @@ const dir = process.env.ROY_SCREENSHOTS || ".royale-runtime";
         throw Error("not demo");
       const { save } = await import("/src/store.ts");
 
-      await window.otherSave();
+      await window.otherSave("New split pending");
     });
     await p.getByText(/Settings changed elsewhere/).waitFor();
     if ((await title.inputValue()) !== "Local edits") throw Error("Lost edits");
-    for (const width of [390, 1440]) {
-      await p.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
+    for (const width of [390, 844, 2000, 1440]) {
+      await p.setViewportSize({
+        width,
+        height:
+          width === 390
+            ? 844
+            : width === 844
+              ? 390
+              : width === 2000
+                ? 1397
+                : 1000,
+      });
       await p.evaluate(() => scrollTo(0, 0));
       await p.screenshot({ path: dir + "/conflict" + width + ".png" });
     }
@@ -159,6 +237,7 @@ const dir = process.env.ROY_SCREENSHOTS || ".royale-runtime";
     await p.setViewportSize({ width: 390, height: 844 });
     await p.locator(".row").first().click();
     await p.getByText("Duo stats", { exact: true }).waitFor();
+    await p.screenshot({ path: dir + "/duo-stats390.png" });
     await p.keyboard.press("Escape");
     await p.locator("dialog").waitFor({ state: "detached" });
     await p.getByText("Match History", { exact: true }).click();
@@ -176,14 +255,24 @@ const dir = process.env.ROY_SCREENSHOTS || ".royale-runtime";
       [2, 390],
       [3, 1440],
     ]) {
-      await p.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
+      await p.setViewportSize({
+        width,
+        height:
+          width === 390
+            ? 844
+            : width === 844
+              ? 390
+              : width === 2000
+                ? 1397
+                : 1000,
+      });
       await p.getByText("Admin", { exact: true }).click();
       const settings = p.getByText("Session settings & roster");
       await settings.click();
       await p.evaluate(() => scrollTo(0, 0));
       await p.screenshot({
         path: dir + "/settings" + width + ".png",
-        fullPage: true,
+        fullPage: !(await p.locator("dialog[open]").count()),
       });
       const template = p.getByRole("button", {
         name: "Duos Reload Cash Cup (Build)",
@@ -254,7 +343,7 @@ const dir = process.env.ROY_SCREENSHOTS || ".royale-runtime";
       }
       await p.screenshot({
         path: dir + "/admin" + width + ".png",
-        fullPage: true,
+        fullPage: !(await p.locator("dialog[open]").count()),
       });
       console.log(
         "admin",
@@ -276,7 +365,7 @@ const dir = process.env.ROY_SCREENSHOTS || ".royale-runtime";
     await p.locator(".island b:not(.cursor)").waitFor();
     await shots("map");
     const island = await p.locator(".island").elementHandle();
-    await p.getByText("Leaderboard", { exact: true }).click();
+    await p.getByText("Back", { exact: true }).click();
     await p.getByText("Drop Map", { exact: true }).click();
     if (!(await island.evaluate((el) => el.isConnected)))
       throw Error("Map was remounted");
