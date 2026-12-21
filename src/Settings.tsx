@@ -68,6 +68,7 @@ export function Settings({
     title: "Session",
     date: "Date",
     time: "Start with timezone (ISO or TBA)",
+    end: "End with timezone (ISO, optional)",
     prizes: "Prize split",
     map: "Map path (blank hides)",
     games: "Games",

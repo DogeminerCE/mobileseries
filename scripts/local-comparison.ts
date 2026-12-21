@@ -15,14 +15,14 @@ export function comparison() {
       )
       .join("\n") +
     `
- html:root{--display-face:LocalComparison,Archivo,system-ui,sans-serif}
+ html:root{--display-face:LocalComparison,ArenaNumerals,Archivo,system-ui,sans-serif}
  .arena h1,.gameScreen h2{transform-origin:left;transform:translate(2px,-.2vh) scaleX(1.59);font-size:1.83vw;-webkit-text-stroke:0}
  .arena article strong{font-style:italic;font-weight:800;text-transform:capitalize}
  .arena .pts span,.gameScreen .pts span{display:inline-block;font-size:.78em;transform:scaleX(1.27);margin-left:.14em}
  .arena .labels b,.arena aside p{font-weight:750;letter-spacing:.012em}
  .arena .row span{font-weight:500;letter-spacing:.015em}
  .arena .actions button,.gameScreen button{font-weight:900;letter-spacing:.058em;-webkit-text-stroke:.035em}
- .arena footer:before,.desk footer:before{content:"Local type study · Heading Now Trial by Zetafonts · numerals in Archivo · "}
+ .arena footer:before,.desk footer:before{content:"Local type study · Heading Now Trial by Zetafonts · numerals in Hubot Sans · "}
  @media(min-width:1000px) and (min-height:640px){
  .arena .labels b{transform:scaleX(1.14)}
  .arena .labels b:nth-child(2){transform-origin:left}

@@ -62,6 +62,7 @@ export const settings = z
     title: str,
     date: str,
     time: str,
+    end: z.string().trim().max(128).optional(),
     prizes: str,
     map: z.union([
       z.literal(""),
@@ -92,10 +93,12 @@ const places = [60, 50, 45, 40, 35, 30, 27, 24, 21, 18, 15, 12, 9, 6, 3];
 export const defaults = ["2026-12-27", "2027-01-02", "2027-01-03"].map(
   (date, i) =>
     settings.parse({
-      title: ["Qualifier 1", "Qualifier 2", "Final"][i],
+      title: ["Qualifier 1", "Qualifier 2", "Grand Final"][i],
       date,
-      time: "TBA",
-      prizes: "TBA",
+      time: i === 2 ? "2027-01-03T10:30:00-05:00" : "TBA",
+      end: i === 2 ? "2027-01-03T14:00:00-05:00" : "",
+      prizes:
+        "1st $300 · 2nd $200 · 3rd $100 · 4th–8th $40 each · Per duo, paid out in the Grand Final",
       games: i === 2 ? 6 : 5,
       placement: places,
       perElim: 2,
@@ -103,7 +106,7 @@ export const defaults = ["2026-12-27", "2027-01-02", "2027-01-03"].map(
       ties: ["wins", "avgElims", "avgPlace"],
       winners: i === 2 ? 0 : 5,
       consistency: i === 2 ? 0 : 5,
-      passDown: null,
+      passDown: true,
       duos: [],
       map: "",
       visible: false,

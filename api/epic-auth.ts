@@ -8,7 +8,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   const { code, redirectUri } = req.body ?? {};
 
-  const redirects = (process.env.EPIC_REDIRECT_URIS || "")
+  const redirects = (
+    process.env.EPIC_REDIRECT_URIS ||
+    "https://www.mobileseries.xyz/drop-map,https://mobileseries.xyz/drop-map"
+  )
     .split(",")
     .map((s) => s.trim());
   if (

@@ -61,6 +61,8 @@ const dir = process.env.ROY_SCREENSHOTS || ".royale-runtime";
               document.querySelector("footer").getBoundingClientRect().bottom,
             );
           });
+        if (width === 390)
+          await p.screenshot({ path: dir + "/" + name + "-screen390.png" });
         await p.screenshot({
           path: dir + "/" + name + width + ".png",
           fullPage: !(await p.locator("dialog[open]").count()),
@@ -74,6 +76,9 @@ const dir = process.env.ROY_SCREENSHOTS || ".royale-runtime";
     await p.unroute("http://127.0.0.1:8187/**");
     await p.getByText("Qualifier 2").click();
     await shots("empty");
+    await p.getByText("Grand Final").click();
+    await p.getByText(/1\/3\/27/).waitFor();
+    await shots("final");
     await p.getByText("Qualifier 1").click();
     await p.evaluate(async () => {
       const { db, demo } = await import("/src/client.ts");
@@ -104,7 +109,7 @@ const dir = process.env.ROY_SCREENSHOTS || ".royale-runtime";
           ties: defaults[0].ties,
         },
       });
-      window.otherSave = (prizes = "Pending") =>
+      window.otherSave = (prizes = defaults[0].prizes) =>
         save(db, "q1", "demo", {
           config: {
             ...defaults[0],

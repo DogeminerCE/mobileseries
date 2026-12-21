@@ -4,6 +4,10 @@ const { createHash } = require("node:crypto");
 const git = (...args) =>
   execFileSync("git", args, { maxBuffer: 64 * 1024 * 1024 });
 const trusted = new Set([
+  "ee930dd6d1cd980c6faea4df28ca626703cd50a48f9b46583e98d5aebb3f1abc",
+  "401ef2a9be0cada3ec46200d235e2a31dcc880b78d54edac42288626fabf1160",
+  "1b3d33780fd951f6cf547adfc4de0b6692bd1397492ae6053f5e90ca3d618220",
+  "756d73693373122a9e0b38e35f6d7d42ee2ad8d2c373fb94919b7a6da01370a9",
   "d63de74ee5ad92cd506c8dd0f795e84bd084aea8eef90173b5d2464096c5fa4a",
   "e3a28eade21a900c7155a247757f4b2834c07bb7ef07ad7efa55cebaac1e8f5e",
 ]);

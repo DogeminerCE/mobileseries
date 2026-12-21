@@ -19,6 +19,7 @@ const c: Config = {
   cap: 3,
   winners: 2,
   consistency: 0,
+  passDown: false,
   duos: ["a", "b"].map((key) => ({
     key,
     players: [1, 2].map((i) => ({ name: key + i, id: (key + i).repeat(16) })),
@@ -308,4 +309,24 @@ test("optional roster countries survive config validation and paste", () => {
   );
   duos[0].players[0].country = "USA";
   assert.throws(() => settings.parse({ ...c, duos }));
+});
+
+test("ten duos advance from a qualifier even when one duo wins every match", () => {
+  const q = settings.parse({
+    ...defaults[0],
+    duos: Array.from({ length: 20 }, (_, i) => ({
+      key: "q" + i,
+      players: [0, 1].map((j) => ({ name: `p${i}-${j}`, id: null })),
+    })),
+  });
+  const scores = q.duos.map((d, i) => ({ key: d.key, place: i + 1, elims: 0 }));
+  const games = Object.fromEntries(
+    [1, 2, 3, 4, 5].map((order) => [
+      "g" + order,
+      { ...a, order, matchId: "g" + order, scores },
+    ]),
+  );
+  const rows = standings(q, games as Parameters<typeof standings>[1]);
+  assert.equal(rows.filter((r) => r.qual === "Win").length, 1);
+  assert.equal(rows.filter((r) => r.qual === "Points").length, 9);
 });

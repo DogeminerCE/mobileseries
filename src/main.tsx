@@ -54,10 +54,7 @@ function Drops({
         mapStatus,
       );
   }, [sid, c.map, c.visible, own, admin]);
-  if (!c.map)
-    return (
-      <section>Island announcement pending. Drop marking is closed.</section>
-    );
+  if (!c.map) return <section>Oasis · The drop map is not open yet.</section>;
   return (
     <section>
       <h2>Drop map</h2>
@@ -224,12 +221,27 @@ function App() {
       month: "short",
       day: "numeric",
     });
-  const time = Number.isFinite(Date.parse(c.time))
-    ? new Date(c.time).toLocaleString(undefined, {
-        dateStyle: "medium",
-        timeStyle: "long",
-      })
-    : new Date(c.date + "T12:00:00").toLocaleDateString() +
+  const start = new Date(c.time),
+    end = new Date(c.end || "");
+  const day = (d: Date) =>
+    d.toLocaleDateString("en-US", {
+      month: "numeric",
+      day: "numeric",
+      year: "2-digit",
+    });
+  const clock = (d: Date, zone?: "short") =>
+    d.toLocaleTimeString("en-US", {
+      hour: "numeric",
+      minute: "2-digit",
+      timeZoneName: zone,
+    });
+  const time = Number.isFinite(+start)
+    ? day(start) +
+      " " +
+      (Number.isFinite(+end)
+        ? clock(start) + " – " + clock(end, "short")
+        : clock(start, "short"))
+    : day(new Date(c.date + "T12:00:00")) +
       " · " +
       (c.time === "TBA" ? "Start time TBA" : c.time);
   function row(r: typeof selected, pin = false) {
@@ -309,7 +321,7 @@ function App() {
         <div>
           {time}
           <h1>Mobile Royale</h1>
-          <strong>RELOAD</strong> Duos · Build · Touch only
+          <strong>Reload</strong> Duos · Build · Touch only
         </div>
         <div className="region">Europe</div>
       </article>
@@ -460,27 +472,48 @@ function App() {
           <h2>{panel}</h2>
           {panel === "Qualification Rules" ? (
             <>
+              <h3>Event</h3>
+              <p>Reload Duos (Build) · Oasis · Europe · Touch only</p>
+              <h3>How to qualify</h3>
+              {c.winners || c.consistency ? (
+                <>
+                  <p>
+                    {c.games} matches. {c.winners + c.consistency} duos advance
+                    to the Grand Final.
+                  </p>
+                  <p>Win a match and you qualify instantly.</p>
+                  <p>
+                    The other {c.consistency} spots go to the highest-scoring
+                    duos without a win.
+                    {c.passDown &&
+                      " If a duo wins more than once, its extra spots go to the next duos on points."}
+                  </p>
+                </>
+              ) : (
+                <p>
+                  {c.games} matches between the qualified duos. The most points
+                  wins.
+                </p>
+              )}
+              <h3>Prizes</h3>
               <p>
-                {c.games} matches ·{" "}
-                {c.winners || c.consistency
-                  ? c.winners +
-                    " game winners + " +
-                    c.consistency +
-                    " consistency qualifiers. Repeat-win pass-down " +
-                    (c.passDown === null ? "TBA" : c.passDown ? "on" : "off")
-                  : "Final"}{" "}
-                · Prize split {c.prizes}
+                {c.prizes.split(" · ").map((v) => (
+                  <span key={v} style={{ display: "block" }}>
+                    {v}
+                  </span>
+                ))}
               </p>
+              <h3>Scoring</h3>
               <p>
-                {c.perElim} points per elimination ·{" "}
+                {c.perElim} points per elimination
                 {c.cap === null
-                  ? "No cap"
-                  : "Cap " +
+                  ? "."
+                  : ", up to " +
                     c.cap +
-                    " per match. Extra eliminations count toward stats only."}
+                    " eliminations per match. Extra eliminations only count toward stats."}
               </p>
               <p>
-                Tiebreaks:{" "}
+                Tiebreakers:{" "}
                 {c.ties
                   .map(
                     (k) =>
@@ -491,9 +524,8 @@ function App() {
                         elims: "eliminations",
                       })[k],
                   )
-                  .join(" → ")}
-                . Time alive unavailable. Remaining ties require organizer
-                review.
+                  .join(", then ")}
+                . The organizers decide any ties that remain.
               </p>
               <div className="places">
                 {c.placement.map((v, i) => (

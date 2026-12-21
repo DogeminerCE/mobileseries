@@ -1,4 +1,40 @@
 @font-face {
+  font-family: ArenaNumerals;
+  src: url(/fonts/numerals.woff2);
+  font-weight: 200 900;
+  font-stretch: 75% 125%;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+23, U+31-39;
+}
+@font-face {
+  font-family: ArenaNumerals;
+  src: url(/fonts/numerals-italic.woff2);
+  font-weight: 200 900;
+  font-stretch: 75% 125%;
+  font-style: italic;
+  font-display: swap;
+  unicode-range: U+23, U+31-39;
+}
+@font-face {
+  font-family: ArenaNumerals;
+  src: url(/fonts/zero.woff2);
+  font-weight: 200 900;
+  font-stretch: 75% 125%;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+30;
+}
+@font-face {
+  font-family: ArenaNumerals;
+  src: url(/fonts/zero-italic.woff2);
+  font-weight: 200 900;
+  font-stretch: 75% 125%;
+  font-style: italic;
+  font-display: swap;
+  unicode-range: U+30;
+}
+@font-face {
   font-family: Archivo;
   src: url(/fonts/normal.woff2);
   font-weight: 100 900;
@@ -684,7 +720,7 @@ body::before,
   }
 }
 :root {
-  --display-face: HeadingNow, Archivo, system-ui, sans-serif;
+  --display-face: HeadingNow, ArenaNumerals, Archivo, system-ui, sans-serif;
   --title-width: 125%;
   --total-width: 125%;
   --mode-width: 108%;
@@ -739,9 +775,6 @@ body::before,
 }
 .arena .search {
   background: #8acacc50;
-}
-.arena .row > div span + span {
-  padding-left: 0.22em;
 }
 .arena aside small {
   text-shadow:
@@ -831,7 +864,7 @@ body::before,
   scrollbar-gutter: auto;
 }
 .arena .row b {
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: normal;
 }
 .arena .gameScreen h3 {
   overflow-wrap: anywhere;
@@ -993,5 +1026,229 @@ body::before,
   .arena .labels,
   .arena .pinned {
     scrollbar-gutter: auto;
+  }
+}
+@media (min-width: 1000px) and (min-height: 640px) {
+  .gameScreen {
+    padding: 4.28dvh 2.73vw 11dvh;
+  }
+  .gameScreen > :not(button:first-child) {
+    max-width: 66.17vw;
+  }
+  .gameScreen > button:first-child {
+    position: fixed;
+    right: 2.05%;
+    bottom: 3.3%;
+    height: 4.94dvh;
+    padding: 0 1.32vw;
+    font-size: 1.19vw;
+    border-radius: 1vw;
+  }
+}
+.arena .row b,
+.arena aside b,
+.gameScreen b {
+  font-stretch: 100%;
+  font-weight: 800;
+}
+@media (max-width: 999px), (max-height: 639px) {
+  .arena {
+    padding: 20px 16px;
+    overflow: clip;
+  }
+  .arena article {
+    font-size: 15px;
+    line-height: 1.5;
+    margin-bottom: 12px;
+  }
+  .arena h1 {
+    font-size: 32px;
+    margin: 2px 0 8px;
+  }
+  .arena .region {
+    font-size: 15px;
+    top: 20px;
+    right: 16px;
+  }
+  .arena::before {
+    width: 150px;
+    height: 150px;
+    top: -14px;
+    right: 4px;
+    opacity: 0.32;
+  }
+  .arena nav {
+    gap: 20px;
+    margin: 0 0 14px;
+    font-size: 16px;
+  }
+  .arena nav button {
+    padding: 4px 0;
+  }
+  .arena .find {
+    gap: 14px;
+  }
+  .arena .find button {
+    font-size: 15px;
+  }
+  .find button::before {
+    width: 42px;
+    height: 22px;
+    margin-right: 6px;
+  }
+  .arena .search input {
+    font-size: 17px;
+    min-height: 54px;
+  }
+  .arena .labels {
+    height: 46px;
+    font-size: 14px;
+  }
+  .arena .scroll {
+    height: auto;
+    overflow: visible;
+    padding: 0;
+    margin: 0;
+  }
+  .arena .scroll > div {
+    height: auto;
+    margin-bottom: 10px;
+  }
+  .arena .row {
+    height: auto;
+    min-height: 72px;
+    padding: 10px 0;
+    font-size: 19px;
+    border-radius: 12px;
+  }
+  .arena .row span {
+    font-size: 17px;
+    line-height: 1.5;
+  }
+  .arena .row em {
+    font-size: 12px;
+  }
+  .arena .cut {
+    bottom: -6px;
+  }
+  .arena .pinned {
+    position: sticky;
+    bottom: 12px;
+    z-index: 2;
+    margin-top: 0;
+  }
+  .arena .pinned::before {
+    content: none;
+  }
+  .arena .pinned .row {
+    background: #04263a;
+    box-shadow:
+      0 0 0 1px #abe5eb88,
+      0 6px 24px #000c;
+  }
+  .arena .pinned .selected {
+    box-shadow:
+      0 0 0 3px #bee6ee,
+      inset 0 0 0 3px yellow,
+      0 6px 24px #000c;
+  }
+  .arena aside small,
+  .arena .eventMeta {
+    font-size: 14px;
+    line-height: 1.8;
+  }
+  .arena aside {
+    margin-top: 18px;
+  }
+  .arena .actions {
+    gap: 12px;
+    margin: 18px 0 24px;
+  }
+  .arena .actions button {
+    font-size: 14px;
+    min-height: 60px;
+    border-radius: 14px;
+    padding: 8px;
+  }
+  .arena header,
+  .arena header button {
+    font-size: 13px;
+  }
+  .arena footer {
+    font-size: 13px;
+    line-height: 1.6;
+    padding: 12px 0;
+  }
+  .gameScreen {
+    padding: 24px 18px 40px;
+    font-size: 17px;
+    line-height: 1.5;
+  }
+  .arena .gameScreen h2 {
+    font-size: 26px;
+    line-height: 1.2;
+    margin: 0 0 24px;
+    padding-top: 6px;
+  }
+  .arena .gameScreen button {
+    font-size: 15px;
+    min-height: 48px;
+    padding: 10px 18px;
+  }
+  .arena .gameScreen .pts {
+    font-size: 40px;
+    padding: 12px;
+  }
+}
+@media (max-width: 760px) {
+  .arena .grid {
+    grid-template-columns: 16% minmax(0, 1fr) 19% 16%;
+  }
+}
+@media (max-height: 500px) and (min-width: 761px) {
+  .arena article {
+    min-height: 0;
+  }
+  .arena nav {
+    position: static;
+    max-width: none;
+  }
+  .arena .region {
+    top: 24px;
+  }
+  .arena .board {
+    grid-template-columns: minmax(0, 1fr) 27%;
+    gap: 24px;
+  }
+  .arena aside {
+    position: sticky;
+    top: 16px;
+    align-self: start;
+    margin: 0;
+  }
+  .arena aside p {
+    margin: 9px 0;
+    font-size: 15px;
+  }
+  .arena .pts {
+    font-size: 30px;
+  }
+  .arena .actions button {
+    font-size: 14px;
+    flex: 1;
+  }
+}
+.arena .row > div span + span {
+  padding-left: 0.1em;
+}
+@media (max-width: 760px) {
+  .arena .row > div span + span {
+    padding-left: 0;
+  }
+}
+@media (max-height: 500px) and (min-width: 761px) {
+  .arena .pinned {
+    position: static;
+    margin: 16px 0;
   }
 }
