@@ -97,6 +97,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     // 3. Mint a Firebase Custom Token manually
     // This entirely bypasses the firebase-admin library which crashes on Vercel Node 20
+    const royaleAdmin = (process.env.EPIC_ADMIN_IDS || '').split(',')
+      .some((id) => id.trim() !== '' && id.trim().toLowerCase() === String(accountId).toLowerCase());
+    console.log('epic sign-in ok, royale_admin:', royaleAdmin);
     const nowSeconds = Math.floor(Date.now() / 1000);
     const customToken = jwt.sign(
       {
@@ -109,7 +112,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         // Firebase Auth automatically sets this claim on the created user
         claims: {
           epic_display_name: displayName,
-          group_maps: mapClaims(displayName, accountId)
+          group_maps: mapClaims(displayName, accountId),
+          royale_admin: royaleAdmin
         }
       },
       serviceAccount.private_key,
